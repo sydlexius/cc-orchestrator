@@ -152,7 +152,7 @@ TAB="$(printf '\t')"
 is_in_list() {
   # is_in_list <needle> <newline-list>; exact full-line match.
   local needle="$1" list="$2"
-  [ -n "$list" ] && printf '%s\n' "$list" | grep -Fxq -- "$needle"
+  [ -n "$list" ] && grep -Fxq -- "$needle" <<<"$list"
 }
 
 # --- Decision phase ---
