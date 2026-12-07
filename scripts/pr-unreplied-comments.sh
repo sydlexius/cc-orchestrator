@@ -572,9 +572,9 @@ build_coverage_advisory() {
 
   # Comment glyph -- ADVISORY ONLY (#239). :white_check_mark: => pass; :x: => uncovered
   # patch lines present (NOT a threshold failure); absence => unknown. Never gates.
-  if echo "$body" | grep -q ':white_check_mark:.*[Pp]atch coverage'; then
+  if grep -q ':white_check_mark:.*[Pp]atch coverage' <<<"$body"; then
     comment_glyph="pass"
-  elif echo "$body" | grep -q ':x:.*[Pp]atch coverage'; then
+  elif grep -q ':x:.*[Pp]atch coverage' <<<"$body"; then
     comment_glyph="uncovered"
   else
     comment_glyph="unknown"

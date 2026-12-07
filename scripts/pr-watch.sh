@@ -263,9 +263,12 @@ cr_review_skipped() {
 # CR will post a review. Fails CLOSED (returns 1 = not requested) on any gh/jq
 # error so a transient API blip does not falsely keep an idle PR pending.
 cr_is_requested() {
-  gh api "repos/$repo/pulls/$pr/requested_reviewers" \
-    --jq '.users[].login' 2>/dev/null \
-    | grep -qxF "$CR_LOGIN"
+  # Capture first: a gh that prints a matching login and THEN fails must still fail
+  # closed, which grepping a process substitution would not (it drops gh's status).
+  local logins
+  logins=$(gh api "repos/$repo/pulls/$pr/requested_reviewers" \
+    --jq '.users[].login' 2>/dev/null) || return 1
+  grep -qxF "$CR_LOGIN" <<<"$logins"
 }
 
 # cr_was_triggered -- true (exit 0) when an issue comment carries a CR REVIEW
@@ -336,8 +339,10 @@ cr_review_expected() {
 # open (treated as not-labeled) on any gh error so detection falls through to the
 # per-poll skipped-check fallback.
 cr_norabbit=false
-if gh pr view "$pr" --repo "$repo" --json labels --jq '.labels[].name' 2>/dev/null \
-     | grep -qx "norabbit"; then
+# Capture first: a failed label read must never count as an opt-out, even if it
+# printed "norabbit" before failing (grepping a process substitution would).
+if cr_labels=$(gh pr view "$pr" --repo "$repo" --json labels \
+     --jq '.labels[].name' 2>/dev/null) && grep -qx "norabbit" <<<"$cr_labels"; then
   cr_norabbit=true
 fi
 
