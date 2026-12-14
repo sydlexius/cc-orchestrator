@@ -1035,6 +1035,7 @@ def main():
         print("mutation self-test: skipped (GATE_POOL_SCRIPTS is set: this is a re-run "
               "against a copy)")
 
+    tp.check_declared_reads(__file__, check)
     print("isolation:")
     left = leftovers()
     same(f"isolation: no `{SLEEP}` this harness started is left running", left, [])

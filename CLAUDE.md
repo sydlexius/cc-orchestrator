@@ -813,10 +813,10 @@ Runtime (`scripts/`; canonical source is this repo):
   both legs, `test-orchestrate-setup` on macOS), and no CI-run step `required = false` or
   carrying `skip_if_absent`/`skip_if`. The FS leg still requires every `test-*.py` to be a
   `.gates.toml` step. shellcheck/ruff keep their dedicated Linux CI steps (digest-pinned image,
-  Linux-only ruff), so their lists stay hand-maintained and keep all three checks. A 29-case
+  Linux-only ruff), so their lists stay hand-maintained and keep all three checks. A 57-case
   MUTATION SELF-TEST proves each check fails when its invariant breaks. gate-runner's
   `--skip <name>` (repeatable, default off) exits 2 on a name matching no step, on Form A /
-  the fallback chain, and beside `--receipt` (a receipt must attest the whole gate); `--shard K/N`
+  the fallback chain, and beside `--receipt` (a receipt never attests a caller-chosen subset); `--shard K/N`
   is refused the same three ways and on a malformed value or a duplicated step name.
 - `test-orchestrate-{guard,resources,setup}.py`, `test-planner-classify.py`, `test-gh-wrappers.py` -
   the proof harnesses (kept at repo root; dev tooling, not shipped in the skill).
@@ -869,7 +869,17 @@ failure killing every in-flight process group. A step marked `exclusive = true`
 runs with nothing else in flight. This repo sets `jobs = 4` (several worktrees
 often gate at once) with `test-orchestrate-steer` and `test-elmer-tick`
 exclusive; a consumer repo must audit its steps for shared state first. CI runs
-the same steps the same way (`--jobs 4`, minus a lockstep-checked `--skip` set).
+the same steps the same way (`--run-unchanged --jobs 4`, minus a lockstep-checked `--skip` set).
+
+Steps a branch did not touch (#593): `only_if_changed = [globs]` on a step lets a
+local run skip it (`[SKIP] <name>: no changes in <globs>`) when the branch changed
+none of those files since the merge base with `origin/HEAD`, uncommitted and
+untracked files included. Any doubt runs the step, a malformed value exits 2, and
+the receipt records the skip with its reason. `--run-unchanged` runs everything: CI
+passes it on both legs (lockstep-checked), and it is the flag for a full local run.
+The gate-queue steps (`test-gate-watchdog`, `test-gate-pool-run.*`,
+`test-gate-pool.*`) use the key, and each of those harnesses fails if it reads a
+repo file its step does not declare. `test-gate-pool-run.prose` always runs.
 
 Machine-wide gate pool (#539; OFF unless the user configured a budget, and then
 nothing above changes): `[prep_pr] weight = N` declares the machine cost units a
@@ -944,6 +954,7 @@ python3 test-gate-pool-run.py --part mutations 4/4
 python3 test-gate-pool-run.py --part mutations 3/4
 python3 test-gate-pool-run.py --part baseline
 python3 test-gate-pool-run.py --part cases
+python3 test-gate-pool-run.py --part prose
 python3 test-gate-pool.py --part mutations 1/5   # #539 gate pool harness, run as #570 parts (no args = the whole harness)
 python3 test-gate-pool.py --part mutations 2/5
 python3 test-gate-pool.py --part mutations 3/5

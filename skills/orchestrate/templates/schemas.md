@@ -44,7 +44,7 @@ clean-worktree check passes. See design #4 for the consumer contract.
 | `tree_sha` | string | full 40-char hex (`git rev-parse HEAD^{tree}`) |
 | `worktree` | string | absolute path of the producing worktree |
 | `result` | string | `pass` \| `fail` |
-| `steps` | list | each `{name: string, result: pass\|fail\|skip}` |
+| `steps` | list | each `{name: string, result: pass\|fail\|skip}`; an `only_if_changed` skip also has `reason: string` |
 | `producer` | string | e.g. `prep-pr` |
 
 ```json

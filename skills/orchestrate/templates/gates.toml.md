@@ -60,11 +60,50 @@ Per-step keys:
 | `required`       | bool    | `true`  | `true` (or omitted): a non-zero exit is a HARD failure -- the runner stops and exits non-zero. `false`: a non-zero exit is a SOFT failure -- the runner prints `[FAIL]` (warn), keeps going, and does NOT fail the overall run on this step alone. |
 | `skip_if_absent` | string  | (none)  | A binary / tool name. If it is NOT found on `PATH` (`shutil.which`), the step is SKIPPED (`[SKIP] <name>: <tool> not on PATH`), not failed. For an optional linter/tool whose absence should not block. |
 | `skip_if`        | string  | (none)  | A glob (evaluated recursively from the repo root). If the glob matches ZERO files, the step is SKIPPED (`[SKIP] <name>: no files match <glob>`). Absence-based: skip when there is nothing to check (e.g. skip a UI lint when `web/**` matches nothing). |
+| `only_if_changed` | array of strings | (none) | Globs from the repo root. A local run skips the step (`[SKIP] <name>: no changes in <globs>`) when the branch changed none of the files they match; any doubt runs it. See "Skipping steps the branch did not touch" below. A malformed value exits 2. |
 | `exclusive`      | bool    | `false` | Parallel runs only (see `jobs` below): the step starts only when no other step is in flight, and nothing else starts until it finishes. For a timing-sensitive or contention-sensitive step. A non-bool value exits 2. |
 | `pure`           | bool    | `false` | Opt into pure-oracle memoization (see below). Mark `true` ONLY for a step whose result is a pure function of the COMMITTED TREE -- a static analysis / self-contained test suite over tracked files that reads nothing else. It is an explicit allowlist: a step is memoizable ONLY if it declares `pure = true`. Default (`false`/omitted) = never memoized. |
 
-Predicate evaluation order: `skip_if_absent` and `skip_if` are both evaluated
-BEFORE the command runs. If either triggers a skip, `run` is not executed.
+Predicate evaluation order: `skip_if_absent`, `skip_if` and `only_if_changed` are
+all evaluated BEFORE the command runs. If any triggers a skip, `run` is not
+executed.
+
+### Skipping steps the branch did not touch (`only_if_changed`, #593)
+
+```toml
+[[prep_pr.steps]]
+name = "test-parser"
+run = "python3 test-parser.py"
+only_if_changed = ["test-parser.py", "src/parser/**", ".gates.toml"]
+```
+
+List everything the step reads: the test itself, what it imports, its fixtures. A
+file missing from the list is a step that wrongly skips. For a symlink, list its
+target too: an edit to the target does not change the link. So use the key only
+where CI runs the step anyway, by passing `--run-unchanged`.
+
+- **What counts as changed:** commits since the merge base with the remote default
+  branch (`refs/remotes/origin/HEAD`), plus staged, unstaged and untracked files. A
+  deletion counts, and a rename counts under both names. Gitignored files are not
+  seen. The question is asked once per run, before any step starts.
+- **Any doubt runs the step**, and one `gate-runner: only_if_changed: <why>` line says
+  so: no remote default branch, no single merge base, a shallow clone, a git command
+  that fails, warns or takes more than 30 seconds, a git environment that points at
+  another repository or index, a changed submodule, an untracked nested repository,
+  nothing changed at all, or a `.gates.toml` that changed or is not tracked. A glob that
+  matches no tracked file is stale, so its step runs too.
+- **Globs:** `*` and `?` stay inside one path segment; a whole segment `**` is any
+  number of directories (`docs/**` is every file below `docs`). Nothing else is
+  special. A value that is not a non-empty array, or a glob that is empty, absolute,
+  holds `[`, `]`, `\` or a control character, or has an empty, `.` or `..` segment,
+  exits 2 before anything runs.
+- **`--run-unchanged`** runs every such step. It combines with every other gate flag.
+  CI must pass it: a CI checkout is usually shallow, which also runs everything, but
+  that is luck, not a guarantee.
+- **The receipt** records the step as `"result": "skip"` with a `"reason"`, and can
+  still be a pass.
+- A runner that predates the key ignores it and runs the step (it also ignores
+  `--run-unchanged`, with a warning).
 
 ### Parallel steps (`jobs`, #501)
 
@@ -120,8 +159,8 @@ fails closed on doubt, exiting 2 before running anything when a name matches no
 step (a stale caller after a rename), when a name is empty, when two steps share
 a name (including a derived `step-<i>` that collides with an explicit name, since
 one `--skip` would then match both), under Form A or the
-fallback chain (nothing to skip by name), and beside `--receipt` (a receipt must
-attest the whole gate, never a subset).
+fallback chain (nothing to skip by name), and beside `--receipt` (a receipt never
+attests a subset the CALLER chose; a skip declared in `.gates.toml` is recorded in it).
 
 ### Sharding the step list (`--shard K/N`)
 
@@ -365,7 +404,7 @@ one.
 - **By name, never as argv.** `--pool-run <name>` (or `--pool-run=<name>`)
   accepts NO other argument and forwards none; a variant (another target,
   another profile) is another declared name. `--receipt`, `--skip`, `--jobs`,
-  `--memoize-dir` and `--shard` beside it exit 2: a named command attests
+  `--memoize-dir`, `--shard` and `--run-unchanged` beside it exit 2: a named command attests
   nothing about a tree and never writes or touches a receipt.
 - **Pool on.** It takes a ticket like a gate: cost `min(weight, budget)`, the
   worktree claim (one thing per worktree: a check waits for that worktree's

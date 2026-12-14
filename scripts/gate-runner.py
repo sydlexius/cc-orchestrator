@@ -14,13 +14,17 @@ Config (`.gates.toml` at the repo root), `[prep_pr]` table, two mutually
 exclusive forms:
   - Form A: `gate = "<umbrella command>"`  -> run as one command.
   - Form B: `steps = [ { name, run, required?, skip_if_absent?, skip_if?,
-            exclusive? } ]` -> run each in order with per-step skip predicates.
+            exclusive?, only_if_changed? } ]` -> run each in order with per-step
+            skip predicates.
             Opt-in parallel: `[prep_pr] jobs = N` or `--jobs N` (CLI wins;
             1 = the serial path, byte-identical to before #501).
             Opt-in `--skip <name>` (repeatable) skips named Form B steps;
             CI uses it to leave lint to its dedicated pinned steps.
             Opt-in `--shard K/N` runs only the steps whose name hashes to
             shard K of N (CI splits the macOS leg across runners, #544).
+            A step with `only_if_changed = [globs]` is skipped when the branch
+            changed none of those files (#593); any doubt runs it, and
+            `--run-unchanged` (CI passes it) runs every such step.
 See skills/orchestrate/templates/gates.toml.md for the full schema.
 
 Fail-open fallback when `.gates.toml` is absent, in order:
@@ -273,8 +277,144 @@ def _apply_shard(steps, shard):
     return kept
 
 
+# --- `only_if_changed`: skip a step whose files the branch left alone (#593) ---
+#
+# The failure that matters is a step skipped when it should have run, so every question here
+# that has no certain answer raises _Unsure, and the caller then runs the step.
+
+GIT_TIMEOUT_S = 30.0
+_UNCHANGED = object()      # the key of a decided skip in a step table; no TOML key can equal it
+
+
+class _Unsure(Exception):
+    """The branch's change set cannot be trusted; str() says why."""
+
+
+def _glob_re(pattern):
+    """The compiled `only_if_changed` glob (whole path, from the repo root), or None when it is
+    malformed. `*` and `?` stay inside one path segment; a `**` segment is any number of them."""
+    if not isinstance(pattern, str) or not pattern.strip() or not pattern.isprintable() \
+            or re.search(r"[\[\]\\]", pattern):
+        return None
+    parts, out = pattern.split("/"), ""
+    for i, seg in enumerate(parts):
+        last = i == len(parts) - 1
+        if seg == "**":
+            out += ".+" if last else "(?:[^/]+/)*"
+        elif seg in ("", ".", "..") or "**" in seg:
+            return None
+        else:
+            out += "".join({"*": "[^/]*", "?": "[^/]"}.get(c, re.escape(c)) for c in seg)
+            out += "" if last else "/"
+    return re.compile(out, re.S)
+
+
+def _git_sure(why, args, root):
+    """`git <args>` in root -> its output fields, split on NUL. A failure, a timeout or
+    anything at all on stderr raises _Unsure(why). The `-c` settings undo local config that
+    can hide an edit from git."""
+    try:
+        p = subprocess.run(
+            ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
+             "-c", "core.untrackedCache=false", "-c", "core.fileMode=true",
+             "-c", "core.trustctime=true", "-c", "core.checkStat=default", *args],
+            cwd=root, capture_output=True, check=False, timeout=GIT_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired):
+        raise _Unsure(why) from None
+    if p.returncode != 0 or p.stderr:
+        raise _Unsure(why)
+    return [f for f in p.stdout.decode("utf-8", "surrogateescape").split("\0") if f]
+
+
+def _changed_files(root):
+    """(changed, tracked): the repo-relative paths that differ from the merge base with the
+    remote default branch (committed, staged, unstaged, untracked; both sides of a rename), and
+    every tracked path. Raises _Unsure. Reads the caller's git environment, as the steps do."""
+    reason = _git_env_mismatch(root)
+    if reason:
+        raise _Unsure(reason)
+    why = "git rev-parse failed"
+    if "".join(_git_sure(why, ["rev-parse", "--is-shallow-repository"], root)).strip() != "false":
+        raise _Unsure("a shallow clone")
+    why = "no remote default branch (refs/remotes/origin/HEAD)"
+    base = "".join(_git_sure(why, ["symbolic-ref", "refs/remotes/origin/HEAD"], root)).strip()
+    why = "no single merge base with the remote default branch"
+    bases = "".join(_git_sure(why, ["merge-base", "--all", "HEAD", base], root)).split()
+    if len(bases) != 1:
+        raise _Unsure(why)
+    changed = set()
+    # Three legs, so an edit undone in a later one still counts.
+    for leg in ([bases[0], "HEAD"], ["--cached", "HEAD"], []):
+        why = "git diff failed"
+        out = _git_sure(why, ["diff", "--raw", "-z", "--no-renames", "--no-ext-diff",
+                              "--no-relative", "--ignore-submodules=none", *leg, "--"], root)
+        for meta, path in zip(out[::2], out[1::2]):
+            m = re.fullmatch(r":([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ [A-Z]", meta)
+            if not m:
+                raise _Unsure(why)
+            if "160000" in m.groups():
+                raise _Unsure("a submodule changed")
+            changed.add(path)
+        if len(out) % 2:
+            raise _Unsure(why)
+    why = "git ls-files failed"
+    for path in _git_sure(why, ["ls-files", "-z", "--others", "--exclude-standard"], root):
+        if path.endswith("/"):
+            raise _Unsure("an untracked nested repository")
+        changed.add(path)
+    tracked = set()
+    for entry in _git_sure(why, ["ls-files", "-z", "-v"], root):
+        tracked.add(entry[2:])
+        if entry[0] != "H":        # assume-unchanged, skip-worktree: git hides edits to it
+            changed.add(entry[2:])
+    if not changed:
+        raise _Unsure("nothing changed since the merge base")
+    if CONFIG_NAME in changed:
+        raise _Unsure(f"{CONFIG_NAME} changed")
+    if CONFIG_NAME not in tracked:     # ignored: git would not report an edit to it
+        raise _Unsure(f"{CONFIG_NAME} is not tracked")
+    return changed, tracked
+
+
+def _unchanged_reason(globs, changed, tracked):
+    """Why a step with these (valid) globs can be skipped, or None when a changed path matches.
+    A glob that matches no tracked file raises _Unsure: it is stale or misspelled."""
+    res = [_glob_re(g) for g in globs]
+    if any(r.fullmatch(p) for p in changed for r in res):
+        return None
+    for g, r in zip(globs, res):
+        if not any(r.fullmatch(p) for p in tracked):
+            raise _Unsure(f"{g!r} matches no tracked file")
+    return "no changes in " + ", ".join(globs)
+
+
+def _mark_unchanged(steps, root):
+    """The step list with every step that can be skipped marked (see _skip_reason). Called once
+    per run, before any step starts, so no step and no path (serial, parallel, shard) can see
+    another answer. With no `only_if_changed` in the list git is never asked."""
+    if not any(isinstance(s, dict) and "only_if_changed" in s for s in steps):
+        return steps
+    try:
+        changed, tracked = _changed_files(root)
+    except _Unsure as e:
+        log(f"gate-runner: only_if_changed: {e}; running every step")
+        return steps
+    marked = []
+    for i, s in enumerate(steps):
+        if isinstance(s, dict) and "only_if_changed" in s:
+            try:
+                reason = _unchanged_reason(s["only_if_changed"], changed, tracked)
+            except _Unsure as e:
+                log(f"gate-runner: only_if_changed: {s.get('name') or f'step-{i}'}: {e}; running it")
+                reason = None
+            if reason:
+                s = {**s, _UNCHANGED: reason}
+        marked.append(s)
+    return marked
+
+
 def run_prep_pr(prep, root, memoize_dir=None, cli_jobs=None, cli_skip=None,
-                cli_shard=None):
+                cli_shard=None, run_unchanged=False):
     """Run the [prep_pr] table. Return (exit_code, records). `cli_jobs` is the
     already-validated `--jobs` value (None = not given); it overrides the
     table's `jobs`, which is validated whenever present. `cli_skip` is the
@@ -283,7 +423,8 @@ def run_prep_pr(prep, root, memoize_dir=None, cli_jobs=None, cli_skip=None,
     silently run (or, after a rename, silently stop skipping) the wrong set.
     `cli_shard` is the validated `(k, n)` pair (None = not given): Form B only,
     names must be unique, and the step list is filtered AFTER the `--skip`
-    names are validated against the full list."""
+    names are validated against the full list. `run_unchanged` (`--run-unchanged`)
+    runs every step whatever its `only_if_changed` says."""
     has_gate = "gate" in prep
     has_steps = "steps" in prep
     if has_gate and has_steps:
@@ -338,6 +479,16 @@ def run_prep_pr(prep, root, memoize_dir=None, cli_jobs=None, cli_skip=None,
         return run_form_a(prep["gate"], root)
     if has_steps:
         steps = prep["steps"]
+        if isinstance(steps, list):
+            for i, s in enumerate(steps):
+                globs = s.get("only_if_changed", ["*"]) if isinstance(s, dict) else ["*"]
+                if not isinstance(globs, list) or not globs or not all(map(_glob_re, globs)):
+                    warn(f"step {s.get('name') or f'step-{i}'!r} has invalid `only_if_changed` "
+                         "(expected a non-empty array of globs from the repo root; only `*`, `?` "
+                         "and a whole `**` segment are special)")
+                    return 2, _synth_records(2)
+            if not run_unchanged:
+                steps = _mark_unchanged(steps, root)
         if cli_shard and isinstance(steps, list):
             total = len(steps)
             steps = _apply_shard(steps, cli_shard)
@@ -372,7 +523,13 @@ def _skip_reason(step, root, name=None, cli_skip=None):
         matches = glob.glob(os.path.join(root, pattern), recursive=True)
         if not matches:
             return f"no files match {pattern}"
-    return None
+    return step.get(_UNCHANGED)
+
+
+def _skip_record(step, name, reason):
+    """The receipt record of a skipped step; an `only_if_changed` skip carries its reason."""
+    rec = {"name": name, "result": "skip"}
+    return {**rec, "reason": reason} if reason == step.get(_UNCHANGED) else rec
 
 
 def run_form_b(steps, root, memoize_dir=None, cli_skip=None):
@@ -403,7 +560,7 @@ def run_form_b(steps, root, memoize_dir=None, cli_skip=None):
         reason = _skip_reason(step, root, name, cli_skip)
         if reason:
             log(f"[SKIP] {name}: {reason}")
-            records.append({"name": name, "result": "skip"})
+            records.append(_skip_record(step, name, reason))
             continue
 
         # Pure-oracle memoization (opt-in, conservative, PASS-only): a step is
@@ -1118,6 +1275,7 @@ def run_form_b_parallel(steps, root, memoize_dir, jobs, cli_skip=None):
                     if reason:
                         e["pre"].append(f"[SKIP] {e['name']}: {reason}")
                         e["state"], e["result"] = "done", "skip"
+                        e["record"] = _skip_record(e["step"], e["name"], reason)
                         nxt += 1
                         continue
                     if memoize_dir and e["step"].get("pure", False) is True:
@@ -1251,7 +1409,7 @@ def run_form_b_parallel(steps, root, memoize_dir, jobs, cli_skip=None):
     for e in plan:
         if e["state"] != "done":
             continue   # never launched (after a stop): no record, as serial
-        rec = {"name": e["name"], "result": e["result"]}
+        rec = e.get("record") or {"name": e["name"], "result": e["result"]}
         if e.get("cancelled"):
             rec["cancelled"] = True
         records.append(rec)
@@ -1712,7 +1870,8 @@ def _atomic_write_json(path, obj):
 
 def _parse_args(argv):
     """Parse the optional flags. Returns (receipt_path, memoize_dir, jobs,
-    skip). All default None; unknown args are warned and ignored (never fatal).
+    skip, shard, run_unchanged). All default None, `run_unchanged` (a bare flag)
+    False; unknown args are warned and ignored (never fatal).
     `jobs` is the RAW --jobs string, validated in _run_gates so a bad value
     exits 2. `skip` is the list of raw --skip values (None when never given),
     likewise validated in _run_gates."""
@@ -1721,6 +1880,7 @@ def _parse_args(argv):
     jobs = None
     skip = None
     shard = None
+    run_unchanged = False
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -1755,13 +1915,16 @@ def _parse_args(argv):
             shard = argv[i] if i < len(argv) else ""
         elif a.startswith("--shard="):
             shard = a[len("--shard="):]
+        elif a == "--run-unchanged":
+            run_unchanged = True
         else:
             warn(f"unrecognized argument {a!r}; ignoring")
         i += 1
-    return receipt_path, memoize_dir, jobs, skip, shard
+    return receipt_path, memoize_dir, jobs, skip, shard, run_unchanged
 
 
-def _run_gates(root, memoize_dir, jobs=None, skip=None, shard=None, raw=None):
+def _run_gates(root, memoize_dir, jobs=None, skip=None, shard=None, run_unchanged=False,
+               raw=None):
     """Resolve config and run the gates. Return (exit_code, records). `jobs` is
     the raw --jobs string or None; `skip` the raw --skip list or None; `shard`
     the raw --shard string or None. `raw` (pool on only) is the bytes of a
@@ -1813,7 +1976,7 @@ def _run_gates(root, memoize_dir, jobs=None, skip=None, shard=None, raw=None):
         warn(f"{CONFIG_NAME} is present but has no valid [prep_pr] table; failing closed.")
         return 2, _synth_records(2)
     log(f"gate-runner: using {config_path}")
-    return run_prep_pr(prep, root, memoize_dir, jobs, skip, shard)
+    return run_prep_pr(prep, root, memoize_dir, jobs, skip, shard, run_unchanged)
 
 
 # --- Machine-wide gate pool (#539; OFF unless the user configured a budget) ---
@@ -2001,7 +2164,8 @@ POOL_RUN_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
 POOL_COMMAND_KEYS = ("name", "run", "weight", "timeout_s")
 # The flags that mean something to a GATE. Beside --pool-run each is refused by name; a
 # named command attests nothing about a tree, so it never writes or touches a receipt.
-POOL_RUN_REFUSES = ("--receipt", "--skip", "--jobs", "--memoize-dir", "--shard")
+POOL_RUN_REFUSES = ("--receipt", "--skip", "--jobs", "--memoize-dir", "--shard",
+                    "--run-unchanged")
 EX_NOT_RUN = 75        # the pool's own: no slot or worktree in time, or heavier than its holder
 EX_TIMED_OUT = 124     # the command outlasted its bound and was killed (`ran exit=124`)
 
@@ -2183,7 +2347,7 @@ def main(argv=None):
     # argument it does not know and runs the gate anyway.
     if any(a == "--pool-run" or a.startswith("--pool-run=") for a in argv):
         return _pool_run(argv)
-    receipt_path, memoize_dir, jobs, skip, shard = _parse_args(argv)
+    receipt_path, memoize_dir, jobs, skip, shard, run_unchanged = _parse_args(argv)
     if receipt_path is not None and shard is not None:
         # Same argument as --skip: a shard attests to a subset of the gate.
         warn("`--shard` cannot be combined with `--receipt`: a receipt must "
@@ -2242,7 +2406,8 @@ def main(argv=None):
         # The snapshot is taken AFTER the grant, so a wait never widens what a receipt attests.
         pre = _snapshot(root, receipt_path) if receipt_path else None
         try:
-            rc, records = _run_gates(root, memoize_dir, jobs, skip, shard, raw=raw)
+            rc, records = _run_gates(root, memoize_dir, jobs, skip, shard, run_unchanged,
+                                     raw=raw)
         except _PoolTimeout:
             # A hand-run gate bounds itself (the runner is alive while it waits on a step, so
             # this needs no watchdog). A FAILED gate, exit 1: unlike 75, it did run.

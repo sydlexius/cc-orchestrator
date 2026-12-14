@@ -24,8 +24,8 @@ NO SLEEP IS A SYNCHRONIZATION, and no test process dies of a core-dumping signal
 SIGINT and SIGTERM are ever sent, and SIGKILL only by the fixtures' cleanup.
 
 MUTATION SELF-TEST (the test-gate-pool.py pattern). The harness ends by copying the scripts
-(and the four prose files that carry the declared-name rule) into a temp directory, breaking
-ONE thing in a copy, and re-running itself against that directory with `--only <case>`. The
+(for the prose rows, the four prose files that carry the declared-name rule) into a temp
+directory, breaking ONE thing in a copy, and re-running itself against it with `--only <case>`. The
 run must exit non-zero AND print the named check's FAIL line. An unmutated copy runs first
 and must pass. No working-tree file is ever opened for writing.
 
@@ -34,9 +34,11 @@ gate and set the floor of one macOS shard, so it also runs in independent parts,
 `.gates.toml` step: `--part cases` (the cases on the working sources), `--part baseline`
 (every case on a clean copy), and `--part mutations K/N` (the K-th round-robin slice,
 `rows[K-1::N]`, of the mutation rows, with a prerequisite scoped to the cases that slice
-uses). N is MUTATION_PARTS; test-ci-gates-lockstep.py checks that the steps cover every part
-exactly once. A row's stable ID is (target file, label). No argument still runs everything,
-in the old order.
+uses). `--part prose` is the wording check: the `prose` case and the mutation rows that edit a
+prose file, all of it and nowhere else, so that step always runs (a fraction of a second) while
+the slow ones can declare `only_if_changed` without SKILL.md or a charter (#593). N is
+MUTATION_PARTS; test-ci-gates-lockstep.py checks that the steps cover every part exactly once. A
+row's stable ID is (target file, label). No argument still runs everything, in the old order.
 """
 
 import importlib.util
@@ -191,7 +193,8 @@ def case_argv(tmp, home):
          ([(2, "", True)] * (2 * len(extras)), False, False))
     for flag, argv in (("--receipt", ["--receipt", receipt]), ("--receipt", ["--receipt=" + receipt]),
                        ("--skip", ["--skip", "s"]), ("--jobs", ["--jobs", "2"]),
-                       ("--memoize-dir", ["--memoize-dir", tmp]), ("--shard", ["--shard", "1/2"])):
+                       ("--memoize-dir", ["--memoize-dir", tmp]), ("--shard", ["--shard", "1/2"]),
+                       ("--run-unchanged", ["--run-unchanged"])):
         got = []
         for full in (["--pool-run", "ok", *argv], [*argv, "--pool-run", "ok"]):
             rc, out, err = pool_run(root, home, *full)
@@ -714,15 +717,18 @@ def case_stale_leg(tmp, home):
          "prints NO `POOL-RUN:` line: the absent line is the only tell",
          (rc, os.path.exists(gate_ran), os.path.exists(cmd_ran), closing(err),
           "unrecognized argument '--pool-run'" in err), (0, True, False, [], True))
+
+
+def case_prose():
     rule = {name: tp.read(os.path.join(DOCS, name)) for name in RULE_FILES}
-    same("stale leg: the three charters and SKILL.md each carry the declared-name rule: the "
+    same("prose: the three charters and SKILL.md each carry the declared-name rule: the "
          "pre-check as a command, the closing line, that no such line is never a pass, and that "
          "it runs from the target worktree",
          {name: (PRECHECK in text, "POOL-RUN: <name> ran exit=<n>" in text,
                  "No such line is never a pass" in text, "the outcome is UNKNOWN" in text,
                  "target worktree as the working directory" in text, "--pool-run <name>" in text)
           for name, text in rule.items()}, {name: (True,) * 6 for name in RULE_FILES})
-    same("stale leg: and each states the limit: a raw heavy command is neither budgeted nor "
+    same("prose: and each states the limit: a raw heavy command is neither budgeted nor "
          "excluded, and nothing detects it",
          {name: "is NOT budgeted and NOT excluded" in text for name, text in rule.items()},
          {name: True for name in RULE_FILES})
@@ -735,6 +741,7 @@ CASES = [
     ("signals", case_signals), ("not-run", case_not_run), ("launch", case_launch),
     ("edited", case_edited),
     ("stale-leg", case_stale_leg),
+    ("prose", case_prose),
 ]
 
 # --- mutation self-test: each assertion must be able to FAIL ------------------------------------
@@ -758,7 +765,7 @@ _HANDED = ("pool on: the command is handed its runner's OWN ticket as GATEQ_HOLD
            "GATEQ_NEST")
 _T_OFF = ("timeout: with the pool OFF a command that outlasts its timeout_s is killed with its "
           "group and reported as ran exit=124")
-_RULE = ("stale leg: the three charters and SKILL.md each carry the declared-name rule: the "
+_RULE = ("prose: the three charters and SKILL.md each carry the declared-name rule: the "
          "pre-check as a command, the closing line, that no such line is never a pass, and that "
          "it runs from the target worktree")
 _KEY = "            key = gate_pool.worktree_key(root)"
@@ -936,16 +943,16 @@ MUTATIONS = [
      [("--pool-run", "--pool_run", "all")], "stale-leg",
      "stale leg: the runner under test passes the callers' pre-check"),
     ("a charter without the pre-check", "templates/implementer-charter.md",
-     [(PRECHECK, "grep -q pool-run")], "stale-leg", _RULE),
+     [(PRECHECK, "grep -q pool-run")], "prose", _RULE),
     ("SKILL.md without the closing-line rule", "SKILL.md",
-     [("No such line is never a pass", "No such line is a warning")], "stale-leg", _RULE),
+     [("No such line is never a pass", "No such line is a warning")], "prose", _RULE),
     ("a charter that reads a missing line as NOT RUN", "templates/adversarial-review-charter.md",
-     [("the outcome is UNKNOWN", "it did NOT run")], "stale-leg", _RULE),
+     [("the outcome is UNKNOWN", "it did NOT run")], "prose", _RULE),
     ("a charter without the worktree cwd rule", "templates/adversarial-prep-charter.md",
-     [("target worktree as the working directory", "runner")], "stale-leg", _RULE),
+     [("target worktree as the working directory", "runner")], "prose", _RULE),
     ("a charter without the stated limit", "templates/adversarial-review-charter.md",
-     [("is NOT budgeted and NOT excluded", "may not be budgeted")], "stale-leg",
-     "stale leg: and each states the limit: a raw heavy command is neither budgeted nor excluded, "
+     [("is NOT budgeted and NOT excluded", "may not be budgeted")], "prose",
+     "prose: and each states the limit: a raw heavy command is neither budgeted nor excluded, "
      "and nothing detects it"),
 ]
 
@@ -962,11 +969,12 @@ def _rerun(d, *args):
     return r.returncode, r.stdout + r.stderr
 
 
-def _sources():
-    """The scripts and the rule prose a re-run copies, read once from the working tree."""
+def _sources(prose):
+    """The scripts and (only when `prose`: the slow parts must not read them) the rule prose a
+    re-run copies, read once from the working tree."""
     scripts = {name: tp.read(os.path.join(tp.SCRIPTS, name))
                for name in (M, R, "orchestrate_schemas.py")}
-    docs = {name: tp.read(os.path.join(DOCS, name)) for name in RULE_FILES}
+    docs = {name: tp.read(os.path.join(DOCS, name)) for name in RULE_FILES if prose}
     return scripts, docs
 
 
@@ -995,6 +1003,11 @@ def mutation_rows():
     return rows
 
 
+def is_prose(row):
+    """True for a row the `prose` part runs: one that edits a prose file."""
+    return row[1] in RULE_FILES
+
+
 def part_rows(rows, k, n):
     """The K-th (1-based) of N round-robin slices of `rows`: an exact partition by construction."""
     return rows[k - 1::n]
@@ -1002,20 +1015,27 @@ def part_rows(rows, k, n):
 
 def mutation_selftest(part=None):
     """The mutation self-test: the unmutated copy first, then each row against its own mutated
-    copy. `part` = (K, N) runs only that slice of the rows, with a prerequisite scoped to the
-    cases that slice uses; None runs everything (the full harness)."""
+    copy. `part` = (K, N) runs only that slice of the rows that edit a script, "prose" the rows
+    that edit a prose file, each with a prerequisite scoped to the cases it uses; None runs
+    everything (the full harness)."""
     known = {name for name, _ in CASES}
-    srcs = _sources()
+    srcs = _sources(prose=part in (None, "prose"))
     all_rows = mutation_rows()
+    script_rows = [r for r in all_rows if not is_prose(r)]
+    prose_rows = [r for r in all_rows if is_prose(r)]
+    check("mutation self-test: the `prose` case is run by the prose rows and by no other",
+          {r[3] for r in prose_rows} == {"prose"} and "prose" not in {r[3] for r in script_rows})
     # The lockstep checks only the STEP list, so a part_rows() edit that drops rows would keep
     # every gate green. Prove here, in every mode, that the MUTATION_PARTS slices cover each
     # row index exactly once.
-    idx = list(range(len(all_rows)))
+    idx = list(range(len(script_rows)))
     covered = sorted(i for k in range(1, MUTATION_PARTS + 1)
                      for i in part_rows(idx, k, MUTATION_PARTS))
     check(f"mutation self-test: the {MUTATION_PARTS} part slices cover all "
-          f"{len(all_rows)} rows exactly once", covered == idx)
-    rows = all_rows if part is None else part_rows(all_rows, *part)
+          f"{len(script_rows)} script rows exactly once", covered == idx)
+    rows = (all_rows if part is None else prose_rows if part == "prose"
+            else part_rows(script_rows, *part))
+    title = "prose" if part == "prose" else part and f"{part[0]}/{part[1]}"
     # i is the row's index in the FULL list, so a mutant's directory name is part-independent.
     indexed = [(all_rows.index(r), r) for r in rows]
     with tempfile.TemporaryDirectory(prefix="gate-pool-run-mut-") as tmp:
@@ -1028,7 +1048,7 @@ def mutation_selftest(part=None):
             args = [x for c in need for x in ("--only", c)]
             rc, out = _rerun(clean, *args)
             check(f"mutation self-test: the UNMUTATED copy passes the {len(need)} case(s) "
-                  f"part {part[0]}/{part[1]} uses", rc == 0)
+                  f"part {title} uses", rc == 0)
         if rc != 0:
             print(out)
             return
@@ -1049,18 +1069,19 @@ def mutation_selftest(part=None):
             if not killed:
                 print(f"         exit {rc}; wanted the FAIL line of: {want}")
     if part is not None:
-        print(f"mutation part {part[0]}/{part[1]}: {len(rows)} of {len(all_rows)} rows")
+        print(f"mutation part {title}: {len(rows)} of {len(all_rows)} rows")
 
 
 USAGE = ("usage: test-gate-pool-run.py [--only <case>]... | --part cases | --part baseline | "
+         "--part prose | "
          "--part mutations K/N   (N = MUTATION_PARTS)")
 
 
 def parse_part(words):
-    """['cases'] | ['baseline'] | ['mutations', 'K/N'] -> (kind, (K, N) or None); None if
-    malformed. N must equal MUTATION_PARTS, so a step list built for another N cannot run
+    """['cases'] | ['baseline'] | ['prose'] | ['mutations', 'K/N'] -> (kind, (K, N) or None);
+    None if malformed. N must equal MUTATION_PARTS, so a step list built for another N cannot run
     silently."""
-    if words in (["cases"], ["baseline"]):
+    if words in (["cases"], ["baseline"], ["prose"]):
         return words[0], None
     if len(words) == 2 and words[0] == "mutations":
         m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", words[1])
@@ -1070,10 +1091,12 @@ def parse_part(words):
 
 
 def baseline_selftest():
-    """The full clean-copy run of every case (the unmutated prerequisite), as its own part."""
+    """The full clean-copy run of every case but `prose` (that part runs its own), as its own
+    part: the unmutated prerequisite."""
     with tempfile.TemporaryDirectory(prefix="gate-pool-run-base-") as tmp:
-        rc, out = _rerun(_copy_to(os.path.join(tmp, "clean"), _sources()))
-        check("baseline: the UNMUTATED copy passes every case", rc == 0)
+        rc, out = _rerun(_copy_to(os.path.join(tmp, "clean"), _sources(prose=False)),
+                         *(x for n, _ in CASES if n != "prose" for x in ("--only", n)))
+        check("baseline: the UNMUTATED copy passes every case but `prose`", rc == 0)
         if rc != 0:
             print(out)
 
@@ -1101,7 +1124,8 @@ def main():
               file=sys.stderr)
         return 2
     kind = part[0] if part else None
-    selected = [(n, fn) for n, fn in CASES if (not only or n in only) and kind in (None, "cases")]
+    selected = [(n, fn) for n, fn in CASES if (not only or n in only) and (
+        kind is None or kind == ("prose" if n == "prose" else "cases"))]
     unknown = [o for o in only if o not in {n for n, _ in CASES}]
     if unknown or (kind in (None, "cases") and not selected):
         print(f"test-gate-pool-run.py: no case named {unknown or only!r}", file=sys.stderr)
@@ -1116,6 +1140,9 @@ def main():
     if kind == "baseline":
         print("baseline:")
         baseline_selftest()
+    elif kind == "prose":
+        print("mutation self-test (prose part):")
+        mutation_selftest("prose")
     elif kind == "mutations":
         print(f"mutation self-test (part {part[1][0]}/{part[1][1]}):")
         mutation_selftest(part[1])
@@ -1126,6 +1153,7 @@ def main():
         print("mutation self-test: skipped (GATE_POOL_SCRIPTS is set: this is a re-run "
               "against a copy)")
 
+    tp.check_declared_reads(__file__, check)
     print("isolation:")
     same("isolation: the pinned GATEQ_HOME is still empty", os.listdir(tp._PINNED_HOME), [])
     same("isolation: no spawned runner created anything under its (temp) HOME",
