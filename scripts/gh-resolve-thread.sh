@@ -6,7 +6,7 @@
 # thread id is validated as a GitHub node id, so this wrapper cannot perform a merge or
 # any other mutation regardless of its argument.
 #
-# Canonical source: cc-orchestrator repo root; deployed by symlink into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; copied into ~/.claude/scripts/ by orchestrate-setup.py configure --apply.
 set -euo pipefail
 
 thread="${1:-}"

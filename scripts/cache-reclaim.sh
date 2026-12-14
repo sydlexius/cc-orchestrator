@@ -33,7 +33,7 @@
 # flag, or a bare trailing --yes/--root with no value) exits 2. No gh/git/network mutation, no
 # allow-list/floor change.
 #
-# Canonical source: cc-orchestrator repo root; reached repo-local or via ${CLAUDE_PLUGIN_ROOT}/scripts.
+# Canonical source: cc-orchestrator scripts/; reached repo-local or via ${CLAUDE_PLUGIN_ROOT}/scripts.
 set -uo pipefail   # deliberately NOT -e: a du/tool failure must skip that target, never abort.
 
 # -h/--help: print this header block as usage.

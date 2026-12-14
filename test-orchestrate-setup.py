@@ -68,7 +68,7 @@ _CLEAN_CASCADE = None
 # ran _deploy_guard + _deploy_helper against the REAL ~/.claude/scripts - installing the
 # CHECKOUT's guard and helpers as the live floor. On 2026-09-22 that deployed an unmerged branch's
 # pr-watch.sh, and a branch editing the guard would have installed its unreviewed deny floor at
-# the next session restart. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
+# the next Bash call. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
 # process, for the in-process module imports) sees as HOME; main() creates and removes it.
 _ISO_HOME = None
 
@@ -727,7 +727,9 @@ def _run_checks():
         rc, out = run(["up", "--team", "stale_guard_team", "--repo", repo], env_overrides=stale_ov)
         check("#123: up warns (stale bundle) - loud WARNING block in output", "WARNING: STALE FLOOR GUARD" in out)
         check("#123: up warns (stale bundle) - names the configure remedy", "configure --apply" in out)
-        check("#123: up warns (stale bundle) - names restart remedy", "RESTART" in out)
+        check("#123: up warns (stale bundle) - guard is live without a restart",
+              "live on the next Bash call" in out
+              and "only if configure changed the hook wiring" in out and "RESTART" not in out)
         check("#123: up warns (stale bundle) - still exits 0 (non-fatal)", rc == 0)
         check("#123: up warns (stale bundle) - still arms session (SESSION ARMED)", "SESSION ARMED" in out)
 

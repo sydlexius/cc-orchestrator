@@ -2512,8 +2512,9 @@ def _check_stale_guard_at_up():
     print("  With $TMUX set the session still arms, but the deployed guard may be out of date.", file=sys.stderr)
     print("  REMEDY (in order):", file=sys.stderr)
     print("    1. Run:    orchestrate-setup.py configure --apply", file=sys.stderr)
-    print("    2. RESTART each open Claude Code session (the PreToolUse hook loads the", file=sys.stderr)
-    print("               guard at session start; a restart is required, not a reboot).", file=sys.stderr)
+    print("    2. Nothing else: the redeployed guard is live on the next Bash call. Restart open", file=sys.stderr)
+    print("       sessions only if configure changed the hook wiring in settings.json.", file=sys.stderr)
+    print("       Re-run `up` only if it ABORTED below (a re-run resets the team's stack.json).", file=sys.stderr)
     print(border, file=sys.stderr)
     print(file=sys.stderr)
 
@@ -2593,15 +2594,15 @@ def cmd_up(args):
             # $TMUX is absent; a PRE-#312 DEPLOYED guard keys off $TMUX only, so it cannot see
             # that marker and correctly declines to gate -> the self-test reads as fail-open.
             # The floor is not broken; the DEPLOYED COPY is stale. The hook runs the deployed
-            # guard, not the repo's, and it loads at SESSION START - so this needs a redeploy
-            # AND a session restart, not a guard fix.
+            # guard, not the repo's, and re-reads it on every call - so this needs a redeploy,
+            # not a guard fix (a restart only if the hook WIRING changed).
             _stale_hint = (
                 "\n  LIKELY CAUSE (#312): this session has no $TMUX, so the marker is keyed off "
                 "$CLAUDE_CODE_SESSION_ID.\n  A PRE-#312 deployed guard keys off $TMUX ONLY and "
                 "cannot see that marker - the floor is STALE, not failing open.\n  REMEDY: "
-                "orchestrate-setup.py configure --apply   (redeploys the guard), then RESTART "
-                "this Claude Code session\n  (the PreToolUse hook loads the deployed guard at "
-                "session start). Or relaunch inside tmux."
+                "orchestrate-setup.py configure --apply   (redeploys the guard), then re-run "
+                "`up`\n  (restart the session only if configure changed the hook wiring). "
+                "Or relaunch inside tmux."
             )
         print("\nup: ABORT - armed self-test FAILED: with the marker armed the guard did not "
               "hard-deny ALL of: push-main, merge-by-API, and the gh pr merge CLI (all must exit 2). "

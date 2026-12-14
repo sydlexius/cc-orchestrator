@@ -34,6 +34,6 @@ Closes #
 <!-- Reminders (not checkboxes):
   - Commit/PR prose with trigger words goes through a file (`git commit -F <file>`, `--body-file`), never a Bash heredoc - the live guard greps command lines.
   - Push via `~/.claude/scripts/safe-push.sh`; the prep-pr advisory gate wants `# prep-pr-ok` once gates genuinely pass.
-  - Do NOT edit the symlinked canonical skill/guard files as part of unrelated work (no-mid-run-canonical-edits).
+  - Do NOT edit the canonical skill/guard files as part of unrelated work (no-mid-run-canonical-edits).
   - Do NOT suggest the `norabbit` label: CR auto-review is OFF org-wide, so it suppresses nothing (a maintainer-triggered review ignores it).
 -->

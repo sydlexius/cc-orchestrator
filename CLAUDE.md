@@ -957,7 +957,7 @@ python3 test-stack-preflight.py
 
 cc-orchestrator uses Semantic Versioning. The authoritative current version is the
 `**Version X.Y.Z**` line near the top of `SKILL.md` (the single visible source of truth, so
-`/reload-skills` surfaces it and symlink-vs-loaded drift is detectable). Bump it on any material
+`/reload-skills` surfaces it and repo-vs-loaded drift is detectable). Bump it on any material
 change to the skill, templates, or runtime: PATCH for a fix, MINOR for a new rule/feature/charter
 addition, MAJOR for a breaking charter or deterministic-floor change. Tag releases `vX.Y.Z`
 (annotated) at the merge that ships them - the `/orchestrate:push-release` skill cuts the tag + a GitHub

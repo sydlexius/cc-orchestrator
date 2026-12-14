@@ -11,7 +11,7 @@
 # leaves only true GETs. A GET that needs query params passes them in the URL path
 # (e.g. `gh-api-get.sh "repos/o/r/x?state=open"`), not via -f.
 #
-# Canonical source: cc-orchestrator repo root; deployed by symlink into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; copied into ~/.claude/scripts/ by orchestrate-setup.py configure --apply.
 set -euo pipefail
 
 for arg in "$@"; do
