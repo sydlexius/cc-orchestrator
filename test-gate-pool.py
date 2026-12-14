@@ -98,6 +98,96 @@ def _real_pool_listing():
 
 _REAL_POOL_BEFORE = _real_pool_listing()
 
+# --- the repo files this process reads (#593) -----------------------------------------------
+# The steps that run this harness, and the two harnesses that load it, declare `only_if_changed`:
+# a file they read but do not declare is one whose change would wrongly skip them. So every open,
+# every directory listing and every repo path handed to a child is recorded from here on, and
+# check_declared_reads() compares the record with .gates.toml at the end of the run. What a child
+# imports is found by following the imports of each recorded script. Not seen: a bare existence
+# test, and any other file a child opens by itself (the `baseline` parts bound that: there every
+# case runs against a directory holding only the scripts copied by this process).
+_REPO = os.path.realpath(HERE)
+_READS = {os.path.basename(__file__)}
+
+
+def _note_read(path):
+    """Record `path` when it lies in this repo, as a repo-relative path (a .pyc as its source).
+    Never `.git`: no branch can change it, and in a linked worktree it is a file, so an rmtree
+    that opens a temp repo's `.git` by its relative name would look like a read of this one."""
+    path = os.path.realpath(os.fsdecode(path))
+    if "__pycache__" in path and path.endswith(".pyc"):
+        path = importlib.util.source_from_cache(path)
+    if path.startswith(_REPO + os.sep) and os.path.relpath(path, _REPO).split(os.sep)[0] != ".git":
+        _READS.add(os.path.relpath(path, _REPO))
+
+
+def _audit(event, args):
+    if event in ("open", "os.listdir", "os.scandir") and isinstance(args[0], (str, bytes)):
+        # A relative name may belong to a dir_fd (rmtree), so it counts only as a file here. The
+        # import system lists the sys.path entries.
+        if os.path.isabs(args[0]) and args[0] not in sys.path or os.path.isfile(args[0]):
+            _note_read(args[0])
+    elif event == "subprocess.Popen":
+        words = args[1] if isinstance(args[1], (list, tuple)) else [args[1]]
+        for path in re.findall(re.escape(HERE) + r"/[^\s'\"]+", " ".join(map(os.fsdecode, words))):
+            if os.path.isfile(path):
+                _note_read(path)
+
+
+sys.addaudithook(_audit)
+
+
+def _follow_imports():
+    """Add every sibling module that a recorded script imports, at any depth in its source."""
+    todo = [r for r in _READS if r.endswith(".py")]
+    while todo:
+        here = os.path.dirname(todo[-1])
+        for node in ast.walk(ast.parse(read(os.path.join(_REPO, todo.pop())))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            for rel in (os.path.join(here, n.split(".")[0] + ".py") for n in names):
+                if rel not in _READS and os.path.isfile(os.path.join(_REPO, rel)):
+                    _READS.add(rel)
+                    todo.append(rel)
+
+
+def check_declared_reads(harness, check):
+    """When this process runs what a .gates.toml step with `only_if_changed` runs, every such
+    step of this harness must declare every repo file read so far (all of them: a part that
+    re-runs the cases in a child cannot see their reads, the `cases` part can). Silent for any
+    other invocation."""
+    import tomllib
+    if os.environ.get("GATE_POOL_SCRIPTS"):
+        return
+    with open(os.path.join(HERE, ".gates.toml"), "rb") as f:
+        steps = tomllib.load(f)["prep_pr"]["steps"]
+    argv = ["python3", os.path.basename(harness), *sys.argv[1:]]
+    steps = [s for s in steps if s["run"].split()[:2] == argv[:2] and "only_if_changed" in s]
+    if argv not in [s["run"].split() for s in steps]:
+        return
+    spec = importlib.util.spec_from_file_location("_gate_runner_globs", RUNNER)
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    _note_read(os.path.abspath(harness))
+    _follow_imports()
+
+    def undeclared():
+        missed = {s["name"]: sorted(r for r in _READS if not any(
+            runner._glob_re(g).fullmatch(r) for g in s["only_if_changed"])) for s in steps}
+        return {name: files for name, files in missed.items() if files}
+    print("declared files:")
+    missed = undeclared()
+    check("declared files: every repo file this run read is in the `only_if_changed` of every "
+          "step of this harness that has one", missed == {})
+    if missed:
+        print(f"         read but not declared: {missed}")
+    with contextlib.suppress(FileNotFoundError):   # teeth: the attempt alone is recorded
+        open(os.path.join(HERE, "no-such-file.593")).close()
+    check("declared files: and reading an undeclared file is reported, for each of them",
+          [n for n, files in undeclared().items() if "no-such-file.593" in files]
+          == [s["name"] for s in steps])
+
+
 # GATE_POOL_SCRIPTS points the harness at a COPY of the module; only the mutation self-test
 # at the end of this file sets it.
 SCRIPTS = os.environ.get("GATE_POOL_SCRIPTS") or os.path.join(HERE, "scripts")
@@ -2970,8 +3060,7 @@ RUNNER_MUTATIONS = [
      '        if False:                          # outside [pool]', "e2e-refusals",
      "refusals: a top-level budget (outside [pool]) exits 2 saying where it belongs"),
     ("main() drops the costed bytes instead of forwarding them",
-     "_run_gates(root, memoize_dir, jobs, skip, shard, raw=raw)",
-     "_run_gates(root, memoize_dir, jobs, skip, shard)", "e2e-rejected-costing",
+     "run_unchanged,\n                                     raw=raw)", "run_unchanged)", "e2e-rejected-costing",
      "rejected while costing: main() hands the bytes it costed to the run: the invalid config "
      "is rejected even though the file on disk is valid"),
     ("the slots given back before the gate ran (released at the grant)",
@@ -3299,6 +3388,7 @@ def main():
         print("mutation self-test: skipped (GATE_POOL_SCRIPTS is set: this is a re-run "
               "against a copy)")
 
+    check_declared_reads(__file__, check)
     print("isolation:")
     same("isolation: the pinned GATEQ_HOME is still empty", os.listdir(_PINNED_HOME), [])
     same("isolation: no spawned runner created anything under its (temp) HOME",

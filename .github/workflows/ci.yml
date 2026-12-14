@@ -106,11 +106,14 @@ jobs:
       #     wiring (settings cascade, tmux, guard execution, git repo state) that diverges on a
       #     fresh macOS runner - env-coupling, not a shipped-code bug - so it stays Linux-only.
       #
+      # --run-unchanged: some steps declare `only_if_changed`, so a local run skips them when the
+      # branch left their files alone (#593). CI runs every step; the lockstep fails without it.
+      #
       # Keep each invocation on ONE `run:` line with no continue-on-error: the lockstep
       # harness parses exactly that shape and fails if either OS leg stops running it.
       - name: harnesses + self-tests (gate-runner, Linux)
         if: runner.os == 'Linux'
-        run: python3 scripts/gate-runner.py --jobs 4 --skip shellcheck --skip ruff
+        run: python3 scripts/gate-runner.py --run-unchanged --jobs 4 --skip shellcheck --skip ruff
 
   # The macOS leg, split into 3 shards that each run on their own runner (#544): the single
   # macOS step took 6m13s against a 10-minute timeout. `--shard K/N` partitions the
@@ -157,7 +160,7 @@ jobs:
       # The --skip set is the macOS CI_SKIP table; the --shard N matches the matrix length.
       # Both are checked by test-ci-gates-lockstep.py. ONE `run:` line, no continue-on-error.
       - name: harnesses + self-tests (gate-runner, macOS shard)
-        run: python3 scripts/gate-runner.py --jobs 4 --shard ${{ matrix.shard }}/3 --skip shellcheck --skip ruff --skip test-orchestrate-setup
+        run: python3 scripts/gate-runner.py --run-unchanged --jobs 4 --shard ${{ matrix.shard }}/3 --skip shellcheck --skip ruff --skip test-orchestrate-setup
 
   # Reports the REQUIRED check context `gates (macos-latest)` now that the matrix no longer
   # produces it. `always()` so it runs (and fails) even when a shard failed or was cancelled:

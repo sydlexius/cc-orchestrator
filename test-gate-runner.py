@@ -2277,6 +2277,359 @@ def test_git_env_agreement_575():
               not r or (r.get("result") != "pass" or os.path.realpath(r["worktree"]) == m))
 
 
+# --- Part F: `only_if_changed` (a local run skips what the branch left alone, #593) --
+#
+# The failure that matters is a step skipped when it should have run, so most rows below
+# assert that the step ran.
+
+def _oic(root, globs='["a.txt"]', jobs=None, extra=""):
+    """A repo whose origin/HEAD resolves, on a branch that so far changed only docs.md. Step
+    `plain` has no key, `gated` has it. Returns the marker `gated` touches (under .git)."""
+    root = os.path.realpath(root)
+    mark = os.path.join(root, ".git", "gated-ran")
+    git_init(root)
+    _gx(root, root, "symbolic-ref", "HEAD", "refs/heads/main")
+    for name in ("a.txt", "b.txt", "docs.md", "d/e/f.txt", "sub/keep"):
+        write(root, name, f"{name}\n" * 20)
+    write(root, ".gates.toml", _steps_cfg(
+        [("plain", "echo plain-out", ""),
+         ("gated", f"touch {mark}", f"only_if_changed = {globs}\n  {extra}")], jobs))
+    git_commit(root)
+    _gx(root, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _gx(root, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _gx(root, root, "switch", "-q", "-c", "feat")
+    write(root, "docs.md", "changed\n")
+    git_commit(root, "docs")
+    return mark
+
+
+def _ran(root, mark, **kw):
+    """Run the gate: (did `gated` run?, exit code, output). The marker is removed first."""
+    if os.path.exists(mark):
+        os.unlink(mark)
+    rc, out = run_runner(root, **kw)
+    return os.path.exists(mark), rc, out
+
+
+def _git_shim(aux, body):
+    """A `git` first on PATH: `body` (sh, may `exit`) runs before the real git."""
+    os.makedirs(aux, exist_ok=True)
+    write(aux, "git", f"#!/bin/sh\n{body}\nexec {shutil.which('git')} \"$@\"\n", executable=True)
+    return aux
+
+
+_OIC_SKIP = "[SKIP] gated: no changes in a.txt"
+_OIC_UNSURE = "gate-runner: only_if_changed: "
+
+
+def test_only_if_changed_skips():
+    """A branch that touched no declared file skips the step, the same way on every path."""
+    for label, jobs, extra, kw in [
+            ("serial", None, "", {}), ("parallel", 4, "", {}),
+            ("parallel, exclusive step", 4, "exclusive = true", {}),
+            ("from a subdirectory", None, "", {"sub": True}),
+            ("from a subdirectory with GIT_DIR exported", None, "", {"sub": True, "gd": True}),
+            ("beside --skip", 4, "", {"args": ("--skip", "plain")}),
+            ("with the pool on", 4, "", {"pool": True}),
+            ("with the pool on, serial", None, "", {"pool": True})]:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as gq:
+            root, gq = os.path.realpath(root), os.path.realpath(gq)
+            mark = _oic(root, jobs=jobs, extra=extra)
+            env = {"GIT_DIR": os.path.join(root, ".git")} if kw.get("gd") else {}
+            if kw.get("pool"):
+                write(gq, "config.toml", "[pool]\nprotocol = 1\nbudget = 4\n")
+                env["GATEQ_HOME"] = gq
+            ran, rc, out = _ran(root, mark, args=kw.get("args", ()), env_extra=env,
+                                cwd=os.path.join(root, "sub") if kw.get("sub") else None)
+            check(f"only_if_changed: undeclared change -> skipped, exit 0, reason shown ({label})",
+                  not ran and rc == 0 and _OIC_SKIP in out and _OIC_UNSURE not in out)
+    with tempfile.TemporaryDirectory() as root:
+        mark = _oic(root)
+        ran, rc, out = _ran(root, mark, args=("--run-unchanged",))
+        check("only_if_changed: --run-unchanged runs the step",
+              ran and rc == 0 and "[SKIP]" not in out and "unrecognized" not in out)
+        k = _load_runner()._shard_of("gated", 2)
+        outs = [_ran(root, mark, args=("--shard", f"{i}/2")) for i in (k, 3 - k)]
+        check("only_if_changed: --shard: skipped in the shard that owns it, absent from the other",
+              not outs[0][0] and _OIC_SKIP in outs[0][2] and "gated" not in outs[1][2])
+
+
+def test_only_if_changed_runs_on_change():
+    """Every way a declared file can differ from the merge base runs the step."""
+    odd = 'we ird\n"q"\té.txt'
+
+    def commit(root):
+        git_commit(root, "c")
+
+    def rm(root, *names):
+        for n in names:
+            os.unlink(os.path.join(root, n))
+
+    def hide(flag):
+        def go(root):
+            _gx(root, root, "update-index", flag, "a.txt")
+            write(root, "a.txt", "hidden edit\n")
+        return go
+
+    def same_stat(key, value):
+        def go(root):
+            path = os.path.join(root, "a.txt")
+            _gx(root, root, "config", key, value)
+            os.utime(path, (1e9, 1e9)); _gx(root, root, "update-index", "--refresh")
+            time.sleep(1.1)        # git compares the ctime in whole seconds
+            write(root, "a.txt", "b.txt\n" * 20); os.utime(path, (1e9, 1e9))
+        return go
+
+    def fsmonitor(root):           # a monitor that always answers "nothing changed"
+        hook = os.path.join(root, ".git", "quiet-monitor")
+        write(root, ".git/quiet-monitor", "#!/bin/sh\nprintf 'token\\0'\n"); os.chmod(hook, 0o755)
+        _gx(root, root, "config", "core.fsmonitor", hook)
+        _gx(root, root, "update-index", "--fsmonitor"); _gx(root, root, "status")
+        write(root, "a.txt", "x\n")
+
+    def replaced(root):            # a replace ref gives the merge base the tree of HEAD
+        write(root, "a.txt", "x\n"); commit(root)
+        _gx(root, root, "replace", "refs/remotes/origin/main^{tree}", "HEAD^{tree}")
+        write(root, "docs.md", "more\n")
+    rows = [
+        ("committed edit", '["a.txt"]', lambda r: (write(r, "a.txt", "x\n"), commit(r))),
+        ("staged edit", '["a.txt"]', lambda r: (write(r, "a.txt", "x\n"), _gx(r, r, "add", "a.txt"))),
+        ("staged edit, undone in the worktree", '["a.txt"]',
+         lambda r: (write(r, "a.txt", "x\n"), _gx(r, r, "add", "a.txt"),
+                    write(r, "a.txt", "a.txt\n" * 20))),
+        ("unstaged edit", '["a.txt"]', lambda r: write(r, "a.txt", "x\n")),
+        ("untracked file", '["d/**"]', lambda r: write(r, "d/new/n.py", "x\n")),
+        ("untracked file, status.showUntrackedFiles=no", '["d/**"]',
+         lambda r: (_gx(r, r, "config", "status.showUntrackedFiles", "no"), write(r, "d/n", "x\n"))),
+        ("committed deletion", '["a.txt", "b.txt"]', lambda r: (rm(r, "a.txt"), commit(r))),
+        ("unstaged deletion", '["a.txt"]', lambda r: rm(r, "a.txt")),
+        ("rename away (the old path counts)", '["a.txt", "b.txt"]',
+         lambda r: _gx(r, r, "mv", "a.txt", "z.txt")),
+        ("committed rename away, diff.renames=copies", '["a.txt", "b.txt"]',
+         lambda r: (_gx(r, r, "config", "diff.renames", "copies"), _gx(r, r, "mv", "a.txt", "z.txt"),
+                    commit(r))),
+        ("rename in (the new path counts)", '["d/**"]', lambda r: _gx(r, r, "mv", "a.txt", "d/z.txt")),
+        ("a name with a space, newline, quote, tab and non-ASCII letter", '["d/**"]',
+         lambda r: (write(r, "d/" + odd, "x\n"), commit(r))),
+        ("a `**` glob, several levels down", '["d/**"]', lambda r: write(r, "d/e/f.txt", "x\n")),
+        ("a `**` glob matching zero directories", '["**/a.txt"]', lambda r: write(r, "a.txt", "x\n")),
+        ("a mode change, core.fileMode=false", '["a.txt"]',
+         lambda r: (_gx(r, r, "config", "core.fileMode", "false"),
+                    os.chmod(os.path.join(r, "a.txt"), 0o755))),
+        ("an edit that keeps size and mtime, core.trustctime=false", '["a.txt"]',
+         same_stat("core.trustctime", "false")),
+        ("an edit that keeps size and mtime, core.checkStat=minimal", '["a.txt"]',
+         same_stat("core.checkStat", "minimal")),
+        ("an edit a file monitor does not report", '["a.txt"]', fsmonitor),
+        ("a committed edit hidden by a replace ref", '["a.txt"]', replaced),
+        ("an assume-unchanged file", '["a.txt"]', hide("--assume-unchanged")),
+        ("a skip-worktree file", '["a.txt"]', hide("--skip-worktree")),
+    ]
+    for n, (label, globs, change) in enumerate(rows):
+        for jobs in (None, 4)[:1 if n else 2]:      # decided before either path: one row does both
+            with tempfile.TemporaryDirectory() as root:
+                mark = _oic(root, globs, jobs)
+                before = _ran(root, mark)[0]
+                change(root)
+                ran, rc, out = _ran(root, mark)
+                check(f"only_if_changed: {label} -> runs (jobs={jobs}; skipped before it)",
+                      not before and ran and rc == 0 and _OIC_UNSURE not in out)
+    with tempfile.TemporaryDirectory() as root:
+        mark = _oic(root, '["d/*"]')
+        write(root, "d/e/f.txt", "x\n")
+        ran, _, out = _ran(root, mark)
+        check("only_if_changed: `*` does not cross `/`, so `d/*` names no file: the step runs, "
+              "and the output says the glob is stale",
+              ran and _OIC_UNSURE + "gated: 'd/*' matches no tracked file" in out)
+
+
+def test_only_if_changed_runs_on_doubt():
+    """Every case where the change set cannot be trusted runs the step and says why."""
+    def orphan(r, aux):
+        _gx(r, r, "switch", "-q", "--orphan", "lone")
+        _gx(r, r, "checkout", "-q", "feat", "--", ".")
+        git_commit(r, "lone")
+
+    def two_bases(r, aux):
+        _gx(r, r, "switch", "-q", "main"); write(r, "b.txt", "m\n"); git_commit(r, "m1")
+        _gx(r, r, "branch", "m1"); _gx(r, r, "merge", "-q", "-m", "x1", "feat")
+        _gx(r, r, "update-ref", "refs/remotes/origin/main", "main")
+        _gx(r, r, "switch", "-q", "feat"); _gx(r, r, "merge", "-q", "-m", "x2", "m1")
+
+    def submodule(r, aux):
+        n = os.path.join(r, "nested"); os.mkdir(n); git_init(n)
+        write(n, "x", "x\n"); git_commit(n)
+        _gx(r, r, "-c", "advice.addEmbeddedRepo=false", "add", "nested"); git_commit(r, "gitlink")
+
+    def rebase_here(r):            # HEAD becomes the merge base, with one other file changed
+        _gx(r, r, "update-ref", "refs/remotes/origin/main", "HEAD")
+        write(r, "docs.md", "again\n")
+
+    def dirty_submodule(r, aux):
+        submodule(r, aux); rebase_here(r)
+        _gx(r, r, "config", "diff.ignoreSubmodules", "all"); write(r, "nested/x", "edited\n")
+
+    def ignored_config(r, aux):    # git reports no edit to a file it ignores
+        _gx(r, r, "rm", "-q", "--cached", ".gates.toml")
+        write(r, ".git/info/exclude", ".gates.toml\n"); git_commit(r, "untrack"); rebase_here(r)
+
+    def nested(r, aux):
+        n = os.path.join(r, "nested"); os.mkdir(n); git_init(n)
+        write(n, "x", "x\n"); git_commit(n)
+
+    def shim(body):
+        return lambda r, aux: {"extra_path": _git_shim(os.path.join(aux, "bin"), body)}
+
+    def other_index(r, aux):
+        shutil.copy(os.path.join(r, ".git", "index"), os.path.join(aux, "idx"))
+        return {"env_extra": {"GIT_INDEX_FILE": os.path.join(aux, "idx")}}
+    ref = "refs/remotes/origin/HEAD"
+    rows = [
+        ("no remote default branch", "no remote default branch",
+         lambda r, aux: _gx(r, r, "symbolic-ref", "-d", ref)),
+        ("the remote default branch names a missing ref", "no single merge base",
+         lambda r, aux: _gx(r, r, "symbolic-ref", ref, "refs/remotes/origin/gone")),
+        ("no merge base", "no single merge base", orphan),
+        ("two merge bases", "no single merge base", two_bases),
+        ("a shallow clone", "a shallow clone",
+         lambda r, aux: write(r, ".git/shallow", git_head(r) + "\n")),
+        ("an empty change set", "nothing changed",
+         lambda r, aux: _gx(r, r, "switch", "-q", "main")),
+        ("a changed .gates.toml", ".gates.toml changed",
+         lambda r, aux: open(os.path.join(r, ".gates.toml"), "a").write("\n# x\n")),
+        ("an ignored .gates.toml", ".gates.toml is not tracked", ignored_config),
+        ("a changed submodule", "a submodule changed", submodule),
+        ("a dirty submodule, diff.ignoreSubmodules=all", "a submodule changed", dirty_submodule),
+        ("an untracked nested repository", "an untracked nested repository", nested),
+        ("the caller's git index is another file", "git-env-mismatch", other_index),
+        ("git diff fails", "git diff failed", shim('case " $* " in *" diff "*) exit 3;; esac')),
+        ("git ls-files fails", "git ls-files failed",
+         shim('case " $* " in *" ls-files "*) exit 3;; esac')),
+        ("git warns but exits 0", "git diff failed",
+         shim('case " $* " in *" diff "*) echo "warning: x" >&2;; esac')),
+        ("git diff prints something unexpected", "git diff failed",
+         shim('case " $* " in *" diff "*) printf "junk\\0a.txt\\0"; exit 0;; esac')),
+    ]
+    for n, (label, why, setup) in enumerate(rows):
+        for jobs in (None, 4)[:1 if n else 2]:      # as in runs_on_change
+            with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as aux:
+                root, aux = os.path.realpath(root), os.path.realpath(aux)
+                mark = _oic(root, jobs=jobs)
+                before = _ran(root, mark)[0]
+                got = setup(root, aux)
+                kw = got if isinstance(got, dict) else {}
+                ran, rc, out = _ran(root, mark, **kw)
+                check(f"only_if_changed: {label} -> runs, and says why (jobs={jobs})",
+                      not before and ran and rc == 0 and _OIC_UNSURE + why in out)
+    with tempfile.TemporaryDirectory() as root:
+        mark = _oic(root)
+        shutil.rmtree(os.path.join(root, ".git")); os.mkdir(os.path.join(root, ".git"))
+        ran, rc, out = _ran(root, mark)
+        check("only_if_changed: not a git repository -> runs", ran and rc == 0 and _OIC_UNSURE in out)
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as aux:
+        mark = _oic(root)
+        ran, rc, out = _ran(root, mark, drop_tools=("git",))
+        check("only_if_changed: no git on PATH -> runs", ran and rc == 0 and _OIC_UNSURE in out)
+        shutil.rmtree(os.path.join(root, ".sandbox-bin"))
+        mod, path = _load_runner(), os.environ["PATH"]
+        mod.GIT_TIMEOUT_S = 0.5
+        os.environ["PATH"] = _git_shim(os.path.join(os.path.realpath(aux), "bin"),
+                                       'case " $* " in *" diff "*) exec sleep 20;; esac') + ":" + path
+        t0 = time.time()
+        try:
+            mod._changed_files(os.path.realpath(root))
+            why = "no error"
+        except mod._Unsure as e:
+            why = str(e)
+        finally:
+            os.environ["PATH"] = path
+        check("only_if_changed: a git command that hangs is doubt, not a wait",
+              why == "git diff failed" and time.time() - t0 < 15)
+        # Each probe behind _git_env_mismatch, which also guards receipts and memos.
+        hang = 'case " $* " in *" %s "*) %s exec sleep 20;; esac'
+        for label, flag, when, want in (
+                ("the caller's view", "--absolute-git-dir", "", "git-env-mismatch: git timed out"),
+                ("only the view without GIT_* variables", "--absolute-git-dir",
+                 '[ -n "$GIT_DIR" ] ||', "git-env-mismatch: git timed out"),
+                ("the list of git's variables", "--local-env-vars", "", "")):
+            mod = _load_runner(); mod.GIT_TIMEOUT_S = 0.5
+            with tempfile.TemporaryDirectory() as shim:
+                os.environ["PATH"] = _git_shim(os.path.join(os.path.realpath(shim), "bin"),
+                                               hang % (flag, when)) + ":" + path
+                os.environ["GIT_DIR"] = os.path.join(os.path.realpath(root), ".git")
+                t0 = time.time()
+                try:
+                    why = mod._git_env_mismatch(os.path.realpath(root))
+                finally:
+                    os.environ["PATH"] = path
+                    del os.environ["GIT_DIR"]
+            check(f"git environment check: {label} hangs -> bounded, and never read as a match "
+                  "when a view is missing", time.time() - t0 < 10
+                  and (why.startswith(want) if want else why == ""))
+
+
+def test_only_if_changed_malformed():
+    """A malformed value is a config error on every path, and nothing runs."""
+    for value in ('"a.txt"', "[]", '[""]', '["  "]', "[1]", "true", '["a.txt", 2]', '["/a.txt"]',
+                  '["./a.txt"]', '["d/../a.txt"]', '["d/"]', '["d//e"]'):
+        for jobs, args in ((None, ()), (4, ()), (4, ("--run-unchanged",))):
+            with tempfile.TemporaryDirectory() as root:
+                mark = _oic(root, value, jobs)
+                ran, rc, out = _ran(root, mark, args=args)
+                check(f"only_if_changed = {value} -> exit 2, nothing ran (jobs={jobs}, {args})",
+                      rc == 2 and not ran and "plain-out" not in out
+                      and "invalid `only_if_changed`" in out)
+    glob_re = _load_runner()._glob_re
+    for bad in ("[ab].txt", "a]", "a\\b", "a\tb", "a**", "**b/c"):
+        check(f"only_if_changed: the glob {bad!r} is malformed", glob_re(bad) is None)
+    check("only_if_changed: `?` is exactly one character, never `/`",
+          [bool(glob_re("a?b").fullmatch(p)) for p in ("axb", "ab", "axxb", "a/b")]
+          == [True, False, False, False])
+
+
+def test_only_if_changed_decided_once():
+    """The change set is read once, before any step: a step that edits a declared file does
+    not change a later step's answer, so the serial and parallel paths agree. A config
+    without the key never asks git at all."""
+    for jobs in (None, 2):
+        with tempfile.TemporaryDirectory() as root:
+            mark = _oic(root, jobs=jobs)
+            write(root, ".gates.toml", _steps_cfg(
+                [("edit", "echo x >> a.txt", "exclusive = true"),
+                 ("gated", f"touch {mark}", 'only_if_changed = ["a.txt"]')], jobs))
+            git_commit(root, "gates")
+            _gx(root, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+            write(root, "docs.md", "again\n"); git_commit(root, "docs2")
+            ran, rc, out = _ran(root, mark)
+            check(f"only_if_changed: decided before the first step (jobs={jobs})",
+                  not ran and rc == 0 and _OIC_SKIP in out)
+    mod, calls = _load_runner(), []
+    mod._changed_files = lambda root: calls.append(root)
+    steps = [{"name": "a", "run": "true"}, "not a table"]
+    check("only_if_changed: no step has the key -> git is never asked, the list is untouched",
+          mod._mark_unchanged(steps, "/nonexistent") is steps and not calls)
+
+
+def test_only_if_changed_receipt():
+    """The receipt records the skip with its reason, and stays a valid passing receipt."""
+    for jobs in (None, 4):
+        with tempfile.TemporaryDirectory() as root:
+            mark = _oic(root, jobs=jobs)
+            rpath = os.path.join(root, ".git", "r.json")
+            _, rc, _ = _ran(root, mark, args=("--receipt", rpath))
+            r = _load_receipt(rpath)
+            check(f"only_if_changed: receipt: pass, schema-valid, `gated` is a skip with its "
+                  f"reason, `plain` a pass (jobs={jobs})",
+                  rc == 0 and r["result"] == "pass"
+                  and orchestrate_schemas.validate("gate-receipt/v1", r) == []
+                  and r["steps"] == [{"name": "plain", "result": "pass"},
+                                     {"name": "gated", "result": "skip",
+                                      "reason": "no changes in a.txt"}])
+            _, rc, _ = _ran(root, mark, args=("--receipt", rpath, "--run-unchanged"))
+            check(f"only_if_changed: --run-unchanged with --receipt records a pass (jobs={jobs})",
+                  _load_receipt(rpath)["steps"][1] == {"name": "gated", "result": "pass"})
+
+
 def main():
     print("test-gate-runner.py")
     for fn in [
@@ -2327,6 +2680,9 @@ def main():
         test_shard_malformed_and_refusals, test_shard_skip_interaction,
         test_shard_absent_is_byte_identical,
         test_gitdir_exported_subdirectory_575, test_git_env_agreement_575,
+        test_only_if_changed_skips, test_only_if_changed_runs_on_change,
+        test_only_if_changed_runs_on_doubt, test_only_if_changed_malformed,
+        test_only_if_changed_decided_once, test_only_if_changed_receipt,
     ]:
         print(f"- {fn.__name__}")
         fn()

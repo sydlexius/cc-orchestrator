@@ -33,6 +33,7 @@ two lists agree" to "CI cannot silently stop running the derived list":
     result is exactly "success" (so failed, cancelled and skipped shards all fail it);
     `gates (ubuntu-latest)` keeps its name, from a matrix of exactly [ubuntu-latest];
   - it passes `--jobs N` (N >= 2; that is the point of the change);
+  - it passes `--run-unchanged`, so a step's `only_if_changed` (#593) never skips it in CI;
   - its `--skip` set equals that leg's CI_SKIP table EXACTLY, both directions, and every
     CI_SKIP entry carries a written reason and names a real .gates.toml step;
   - no step CI runs is `required = false` or carries a `skip_if_absent` / `skip_if`
@@ -250,15 +251,18 @@ step_names = set(_names)
 gates_h = set()
 # #570: a SPLIT harness runs as `--part` slices, so the step list can spread its work across
 # jobs and macOS shards. SPLIT_HARNESSES names every harness allowed to; for each, the accepted
-# shapes are exactly `python3 <harness> --part cases|baseline|mutations K/N`, and every other
+# shapes are exactly `python3 <harness> --part cases|baseline|mutations K/N` (and `prose` for a
+# PROSE_HARNESSES entry: its wording check, which must always run, #593), and every other
 # command naming it still takes the unsupported-shape path below. A3 added test-gate-pool-run.py,
 # split the same way; every check below runs once per entry.
 SPLIT_HARNESSES = ("test-gate-pool.py", "test-gate-pool-run.py")
+PROSE_HARNESSES = ("test-gate-pool-run.py",)
 
 
 def _part_re(harness):
     return re.compile(rf"python3\s+{re.escape(harness)}\s+--part\s+"
-                      r"(cases|baseline|mutations\s+([1-9][0-9]*)/([1-9][0-9]*))")
+                      rf"(cases|baseline{'|prose' if harness in PROSE_HARNESSES else ''}"
+                      r"|mutations\s+([1-9][0-9]*)/([1-9][0-9]*))")
 
 
 SPLIT_PART_RE = {h: _part_re(h) for h in SPLIT_HARNESSES}
@@ -323,10 +327,14 @@ for _h in SPLIT_HARNESSES:
         pool_problems.append(f"bare full-harness step(s) {split_bare[_h]} run beside the "
                              f"`--part` steps, so the whole harness would run twice")
     kinds = [k for _, k, _, _ in _parts]
-    for want in ("cases", "baseline"):
+    for want in ("cases", "baseline") + (("prose",) if _h in PROSE_HARNESSES else ()):
         if kinds.count(want) != 1:
             pool_problems.append(f"{_h} parts: expected exactly one `--part {want}` step, "
                                  f"found {kinds.count(want)}")
+    if any("only_if_changed" in s for s in steps
+           if (s["name"], "prose", None, None) in _parts):
+        pool_problems.append(f"{_h} parts: the `--part prose` step declares only_if_changed, but "
+                             f"it must always run")
     ns = sorted({n for _, k, _, n in _parts if k == "mutations"})
     ks = sorted(k_ for _, kd, k_, _ in _parts if kd == "mutations")
     if len(ns) != 1:
@@ -491,6 +499,10 @@ for leg, found in invocations.items():
                         "harnesses there)")
         continue
     for jid, argv, shard_matrix in found:
+        if "--run-unchanged" not in argv:
+            problems.append(f"{leg}: gate-runner is run without `--run-unchanged`, so a step's "
+                            f"only_if_changed could skip it in CI")
+        argv = [a for a in argv if a != "--run-unchanged"]
         jobs, skip, shard, i = None, set(), None, 0
         while i < len(argv):
             a = argv[i]
@@ -645,6 +657,7 @@ def _pool_mutation_cases(gates, pool, tag):
     first_k = min(k_ for _, k_, _ in by_kind["mutations"])
     last_nm, last_k, last_n = max(by_kind["mutations"], key=lambda t: t[1])
     all_runs = [f'run = "{gates_step_run(nm)}"' for nm, _, _, _ in parts]
+    prose = [nm for nm, kind, _, _ in parts if kind == "prose"]
 
     def run_of(nm):
         return f'run = "{gates_step_run(nm)}"'
@@ -677,6 +690,11 @@ def _pool_mutation_cases(gates, pool, tag):
         ("pool MUTATION_PARTS line gone", pool, f"MUTATION_PARTS = {last_n}",
          f"MUTATION_PARTS: int = {last_n}", f"{pool} has no `MUTATION_PARTS = <int>` line"),
     ]
+    for nm in prose:
+        out += [("pool prose part dropped", gates, run_of(nm), 'run = "true"',
+                 f"{pool} parts: expected exactly one `--part prose` step, found 0"),
+                ("pool prose part made conditional", gates, run_of(nm),
+                 run_of(nm) + '\n  only_if_changed = ["SKILL.md"]', "but it must always run")]
     # Pile one shard past the cap: rename parts owned by other shards to names that hash (with
     # gate-runner's own hash, so no hard-coded names) to the shard already owning the most. The
     # real layout passes the cap, so the crowded shard owns <= cap and the others own the rest:
@@ -709,8 +727,8 @@ def _mutation_selftest():
 
     victim = sorted(gates_h)[0]
     step_line = f'run = "python3 {victim}"'
-    linux_run = "run: python3 scripts/gate-runner.py --jobs 4 --skip shellcheck --skip ruff\n"
-    mac_run = ("run: python3 scripts/gate-runner.py --jobs 4 --shard ${{ matrix.shard }}/3 "
+    linux_run = "run: python3 scripts/gate-runner.py --run-unchanged --jobs 4 --skip shellcheck --skip ruff\n"
+    mac_run = ("run: python3 scripts/gate-runner.py --run-unchanged --jobs 4 --shard ${{ matrix.shard }}/3 "
                "--skip shellcheck --skip ruff --skip test-orchestrate-setup\n")
     shard_axis = "        shard: [1, 2, 3]\n"
     agg_check = '[ "$SHARD_RESULT" = "success" ] ||'
@@ -737,6 +755,10 @@ def _mutation_selftest():
         ("linux leg dropped", ci, linux_run, "run: true\n", "no gate-runner invocation for Linux"),
         ("mac leg dropped", ci, mac_run, "run: true\n", "no gate-runner invocation for macOS"),
         ("jobs dropped", ci, mac_run, mac_run.replace("--jobs 4 ", ""), "--jobs N"),
+        ("linux may skip unchanged", ci, linux_run, linux_run.replace("--run-unchanged ", ""),
+         "Linux: gate-runner is run without `--run-unchanged`"),
+        ("mac may skip unchanged", ci, mac_run, mac_run.replace("--run-unchanged ", ""),
+         "macOS: gate-runner is run without `--run-unchanged`"),
         # #544: the macOS leg is sharded, so each new check needs a case that breaks it.
         ("shard dropped", ci, shard_axis, "        shard: [1, 2]\n", "steps in NO shard"),
         ("shard duplicated", ci, shard_axis, "        shard: [1, 1, 3]\n", "steps in TWO shards"),

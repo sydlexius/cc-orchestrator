@@ -149,11 +149,15 @@ jobs = 4
   run = "python3 test-elmer-tick.py"
   exclusive = true  # contention can hide a real race in its 8-way lock test
 
+  # #593: the gate-queue steps below declare `only_if_changed`, so a local run skips them when the
+  # branch left those files alone (about two thirds of the step time); CI runs them all
+  # (--run-unchanged). Each harness fails if it reads a repo file its steps do not declare.
   [[prep_pr.steps]]
   # A4 (#539): the orphan watchdog. One whole step (~90-110 s with its mutation self-test), so it
   # leads this region with the other heavy pool harnesses.
   name = "test-gate-watchdog"
   run = "python3 test-gate-watchdog.py"
+  only_if_changed = ["test-gate-watchdog.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   # A3 (#539): test-gate-pool-run.py runs as `--part` steps the same way as test-gate-pool.py
@@ -162,26 +166,37 @@ jobs = 4
   # macOS shard, over the lockstep's ceil(parts/3) cap.
   name = "test-gate-pool-run.mutation-2"
   run = "python3 test-gate-pool-run.py --part mutations 2/4"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool-run.mutation-1"
   run = "python3 test-gate-pool-run.py --part mutations 1/4"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool-run.mutation-4"
   run = "python3 test-gate-pool-run.py --part mutations 4/4"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool-run.mutation-3"
   run = "python3 test-gate-pool-run.py --part mutations 3/4"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool-run.baseline"
   run = "python3 test-gate-pool-run.py --part baseline"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool-run.cases"
   run = "python3 test-gate-pool-run.py --part cases"
+  only_if_changed = ["test-gate-pool-run.py", "test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
+
+  [[prep_pr.steps]]
+  # The wording check on SKILL.md and three charters: quick, so it always runs (no only_if_changed).
+  name = "test-gate-pool-run.prose"
+  run = "python3 test-gate-pool-run.py --part prose"
 
   [[prep_pr.steps]]
   # #570: test-gate-pool.py runs as `--part` steps so --jobs and the macOS --shard spread
@@ -190,30 +205,37 @@ jobs = 4
   # `exclusive` barriers, so declaration-order dispatch starts them first.
   name = "test-gate-pool.mutations-1"
   run = "python3 test-gate-pool.py --part mutations 1/5"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.mutations-2"
   run = "python3 test-gate-pool.py --part mutations 2/5"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.mutations-3"
   run = "python3 test-gate-pool.py --part mutations 3/5"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.mutations-4"
   run = "python3 test-gate-pool.py --part mutations 4/5"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.mutations-5"
   run = "python3 test-gate-pool.py --part mutations 5/5"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.baseline"
   run = "python3 test-gate-pool.py --part baseline"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-gate-pool.cases"
   run = "python3 test-gate-pool.py --part cases"
+  only_if_changed = ["test-gate-pool.py", "scripts/gate_pool.py", "scripts/gate-runner.py", "scripts/orchestrate_schemas.py", ".gates.toml"]
 
   [[prep_pr.steps]]
   name = "test-stack-preflight"
