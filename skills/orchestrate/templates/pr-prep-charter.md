@@ -22,3 +22,9 @@ You DRAFT a single PR's title + body + closes-list for the lead to VET and stack
 ## Output
 - Return to the lead: `{ "title": "...", "body_file": "<TEAM_DIR>/pr-body-<BRANCH>.md", "closes": [N, ...], "labels": ["..."] }` for the lead to VET and append to the stack.
 - `head_sha` is filled by the lead/shipper, not by you - you draft text only, you do not touch refs.
+
+## Code inspection: Gortex first (#585)
+- For indexed source (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) before `Read`, `Grep`, `Glob`, or ad-hoc Bash exploration. Use `Read` for logs, non-indexed files, and anything Gortex returns empty for.
+- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools on the assigned checkout, say so in your report (name the step that needed the graph), and never stop to ask. Never start, track, or reconfigure the Gortex daemon.
+- Pin the checkout: your Gortex session follows the directory you were spawned in, not the worktree you were assigned. When your task names a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view`; without them you may read a different checkout. If a call is refused, treat Gortex as unavailable for that call and use native tools on the assigned worktree (absolute paths or `git -C <absolute worktree path>`), and say so in your report.
+- Fresh relationships: for claims about callers, implementers, impact, or tests in a worktree, also pass `require_fresh:true` (top level, beside `view`). If it is refused or the result is not marked fresh, confirm the claim with native reads and searches of the assigned checkout and say so.
