@@ -1069,7 +1069,7 @@ fi
 # does not turn a canonical-file READ into a spurious "do not edit mid-run" nag (an empty tool_name -
 # the $TOOL_INPUT env channel - is NOT "Read", so the existing env-channel behavior is preserved).
 if [ "$tool_name" != "Read" ] && [ -n "$file_path" ] && is_canonical_path "$file_path" && marker_active; then
-  emit_warn "Canonical symlinked file - log skill/charter/guard feedback via orchestrate-feedback.sh add (~/.claude/orchestrate-feedback/) and triage via PR; do not edit mid-run."
+  emit_warn "Canonical orchestrate file - log skill/charter/guard feedback via orchestrate-feedback.sh add (~/.claude/orchestrate-feedback/) and triage via PR; do not edit mid-run."
 fi
 
 # (5) foreground-Agent containment WARN (#231): marker-gated, Agent-only. In an ORCHESTRATE session a
