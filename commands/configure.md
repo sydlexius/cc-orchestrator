@@ -132,7 +132,7 @@ echo "doctor rc=$drc leg=$leg"
 Normally only the `[FAIL]` / `[WARN]` lines print. A nonzero rc with no `[FAIL]` line means doctor
 itself failed, and the block then prints its FULL output instead; report that as a doctor failure.
 Trust "none found" ONLY when `doctor rc=0`. Some WARNs are standing
-environment notes (for example tmux or Slack), not apply failures. Do not add a separate
+environment notes (for example tmux), not apply failures. Do not add a separate
 byte-compare: doctor's DIFFER check already covers deployed-vs-bundled drift (#292).
 
 If the apply added or changed a HOOK in `settings.json` (the preview diff shows a `hooks` change),
