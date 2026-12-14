@@ -72,7 +72,7 @@ the LEAD dispatches any actual convergence pass. You never run it (READ-ONLY, si
   CR's Coding Plan). NO `gh issue comment`, no `@coderabbitai` post, no label/PR/issue create or
   edit. Nobody steers a CR plan, the lead included: the lead's actuation is the implementer brief.
 - MESSAGE THE LEAD, NEVER THE HUMAN: no AskUserQuestion, no `▶` headings.
-- BACKGROUND in auto mode; in a mode that can prompt, background only if every call is already allowed, else foreground (read-only analysis) (TEAM-LIVE CARVE-OUT, #231: a lead with LIVE teammates dispatches this as a NAMED ASYNC one-shot instead - still EPHEMERAL and self-terminating, just named + non-blocking, since a foreground Agent blocks the lead console; it is NOT a persistent teammate and needs no shutdown/freeze teardown. SOLO: the permission mode decides.)
+- BACKGROUND in auto mode; in a mode that can prompt, background only if every call is already allowed, else foreground (read-only analysis) (TEAM-LIVE CARVE-OUT, #231: a lead with LIVE teammates dispatches this as a NAMED ASYNC one-shot instead - still EPHEMERAL and self-terminating, just named + non-blocking, since a foreground Agent blocks the lead console; in a mode that can prompt, hold the dispatch until every call is allowed; it is NOT a persistent teammate and needs no shutdown/freeze teardown. SOLO: the permission mode decides.)
 - DIVISION OF LABOR: you grade the PLAN PRE-DISPATCH; the planner (`planner-charter.md`) owns
   scheduling/contention/sizing; pr-triage owns the CR / MERGE-READY path. You never race those events.
   Distinct from the implementer's IN-BUILD disagreement (see `implementer-charter.md`): a pre-dispatch

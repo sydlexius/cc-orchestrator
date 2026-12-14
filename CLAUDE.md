@@ -95,8 +95,8 @@ Runtime (`scripts/`; canonical source is this repo):
   Read (#226; stateful per-session state keyed on the stdin `session_id`, marker-independent, advisory
   so the post-compaction re-read exception stays valid);
   (5) a marker-gated FOREGROUND `Agent` spawn (#231) -> give it a `name` AND omit the flag (BOTH halves:
-  a name alone does not make it async; dropping the flag alone leaves it unnamed+backgrounded, which cannot
-  answer a permission prompt), because a foreground agent BLOCKS the lead console for its whole run. Keyed on the EXACT shape: only an
+  a name alone does not make it async; dropping the flag alone leaves it unnamed+backgrounded; in a mode that can
+  prompt, allow its every call first, since even a named one stalls on a prompt), because a foreground agent BLOCKS the lead console for its whole run. Keyed on the EXACT shape: only an
   explicit `run_in_background: false` warns. The field is ABSENT (not false) when omitted and an Agent
   DEFAULTS TO BACKGROUND, so a naive falsy check would have fired on 28 of the 45 live spawns the #221
   spike captured and been WRONG on 13 - absent/true/malformed/non-Agent are all SILENT;
