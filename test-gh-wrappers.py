@@ -3,7 +3,7 @@
 Stubs `gh` via PATH (records its args, exits 0) so no network/auth is needed; asserts the
 refuse-vs-passthrough behavior AND the construction guarantee (no wrapper can call a merge
 endpoint). Wrappers are invoked via `bash <wrapper>` so +x is not required to test."""
-import os, subprocess, sys, tempfile
+import os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILS = []
@@ -333,6 +333,19 @@ def main():
         missing = [n for n in needles if n not in text]
         check(f"{rel} carries the CodeRabbit mention rule and its exceptions"
               + (f" (missing: {missing})" if missing else ""), not missing)
+
+    # A bare template gets copied bare, so every reply body in the two commands carries the slot.
+    opener = (r"(?:Fixed in <|Tracked in #|Tracking in #|This is wired in|Wired in PR|Already addressed in"
+              r"|Acknowledged\. This|<evidence-based|<Explanation of why|<reply text>|<text>)")
+    for rel, floor in (("commands/handle-review.md", 10), ("commands/review-stack.md", 11)):
+        with open(os.path.join(HERE, rel), encoding="utf-8") as fh:
+            text = fh.read()
+        slots = len(re.findall("<mention>" + opener, text))
+        bare = [text[m.start():m.start() + 40].strip() for m in
+                re.finditer(r"""(?m)(?:^[ \t]*|['"])(?=""" + opener + ")", text)
+                if not text[m.end():].startswith('Fixed in <sha>"')]   # prose quoting the phrase
+        check(f"{rel}: every reply template starts with <mention>"
+              f" ({slots} slots, bare: {bare})", slots >= floor and not bare)
 
     print()
     if FAILS:

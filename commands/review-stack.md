@@ -401,7 +401,7 @@ stale), offer the fast path:
 "All N comments on PR #X target commit XXXX (HEAD is YYYY). Batch-reply all as
 'already fixed in HEAD'?"
 
-If confirmed, skip to Step 4f (reply) with "Already addressed in HEAD." for each comment.
+If confirmed, skip to Step 4f (reply) with `<mention>Already addressed in HEAD.` for each comment (4f says how to fill in `<mention>`).
 
 ### 4b. Switch to the PR's branch
 
@@ -492,19 +492,20 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ### 4f. Reply to all comments in batch
 
-**CodeRabbit findings: start the reply with `@coderabbitai`.** Put it in front of the text of every
-template below, for example `@coderabbitai Fixed in <sha>. <what changed>.` Without the mention
-CodeRabbit can confirm the fix and still leave the thread open. Follow it directly with the
-template text, never with a command word such as `review`, which could start a review. Two
-exceptions: `reply-comment.sh --review` adds the mention itself and refuses a body that has one, and
-a reply to any other reviewer never mentions CodeRabbit.
+**CodeRabbit findings: start the reply with `@coderabbitai`.** Every template below starts with
+`<mention>`: replace it with `@coderabbitai ` (with the space) for a CodeRabbit finding, for example
+`@coderabbitai Fixed in <sha>. <what changed>.`, and delete it for anyone else, because a reply to
+any other reviewer never mentions CodeRabbit. Without the mention CodeRabbit can confirm the fix and
+still leave the thread open. Follow it directly with the template text, never with a command word
+such as `review`, which could start a review. One form has no `<mention>`: `reply-comment.sh
+--review` adds the mention itself and refuses a body that has one.
 
 **CRITICAL -- two reply forms, never mix them up:**
 
 - `reply_type: "inline"` comments (inline diff annotations) -- use the **3-arg form**:
 
   ```bash
-  bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<text>'
+  bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention><text>'
   ```
 
   This posts a threaded reply under the code annotation.
@@ -518,25 +519,25 @@ a reply to any other reviewer never mentions CodeRabbit.
 Fix now:
 
 ```bash
-bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" 'Fixed in <short-sha>.'
+bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention>Fixed in <short-sha>.'
 ```
 
 Rebut:
 
 ```bash
-bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<evidence-based rebuttal>'
+bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention><evidence-based rebuttal>'
 ```
 
 Stacked-PR repeat:
 
 ```bash
-bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" 'This is wired in PR #<later_pr>. Per-PR review limitation on stacked PRs.'
+bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention>This is wired in PR #<later_pr>. Per-PR review limitation on stacked PRs.'
 ```
 
 Defer:
 
 ```bash
-bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" 'Tracked in #<issue-number>. Requires <brief justification for deferral>.'
+bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention>Tracked in #<issue-number>. Requires <brief justification for deferral>.'
 ```
 
 **For review body IDs (reply_type: "top-level") -- use the 4-arg form:**
@@ -552,7 +553,7 @@ fix touched (or a nearby in-diff line for rebuttals) using the 4-arg form:
 ```bash
 bash HELPER_DIR/reply-comment.sh "$pr_number" \
   --file "$file_path" --line "$line_number" \
-  '<reply text>'
+  '<mention><reply text>'
 ```
 
 The helper auto-resolves PR HEAD SHA, defaults `--side RIGHT`, and errors
@@ -561,15 +562,15 @@ cleanly if `--file` / `--line` aren't paired.
 Per-category pattern (anchor each to the relevant file:line in the diff):
 
 - **spec-drift / error-handling / test-gap (fixed)**:
-  `'Fixed in <short-sha>.'`
+  `'<mention>Fixed in <short-sha>.'`
 - **rename-incomplete (batch)**: anchor to one representative fix line:
-  `'Fixed in <short-sha> across <N> call sites.'`
+  `'<mention>Fixed in <short-sha> across <N> call sites.'`
 - **false-positive**: anchor to the referenced line (or nearest in-diff
   line in the same file) with the rebuttal.
 - **stacked-pr-repeat**:
-  `'Wired in PR #<later_pr>. Per-PR review limitation on stacked PRs.'`
+  `'<mention>Wired in PR #<later_pr>. Per-PR review limitation on stacked PRs.'`
 - **defer**:
-  `'Tracking in #<issue>. <one-line justification>.'`
+  `'<mention>Tracking in #<issue>. <one-line justification>.'`
 
 **Skip the inline reply entirely** when ALL review body findings in this PR
 are bug/spec-drift/test-gap addressed by the commit. The commit message
