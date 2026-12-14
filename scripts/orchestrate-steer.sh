@@ -1112,7 +1112,7 @@ if [ "$tool_name" = "Agent" ] && is_foreground_agent "$fg_agent" && marker_activ
   # solo-in-a-stale-marker-pane exception -- is in the comment block directly above, which is
   # where a reader who needs convincing will look. A nudge states the fix; the file states
   # the case.
-  emit_warn "Foreground Agent blocks the lead console for its whole run: give it a 'name' AND omit run_in_background:false (both halves); in a mode that can prompt, allow its every call first. Fine if you are solo in a mode that can prompt."
+  emit_warn "Foreground Agent blocks the lead console: give it a 'name' AND omit run_in_background:false (both halves); if the mode can prompt, allow its every call first. Fine if solo in a mode that can prompt."
 fi
 
 # (2)/(3) command rules, marker-independent (#159; advisory only). ONE scan decides both; the
