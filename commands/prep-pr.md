@@ -1,10 +1,12 @@
 ---
 description: "Run all pre-push checks then squash and push -- the full pre-PR gate"
 argument-hint: "[optional: short description of what this PR does]"
-allowed-tools: ["Bash", "Glob", "Grep", "Read", "Agent", "Task", "Skill"]
+allowed-tools: ["Bash", "Glob", "Grep", "Read", "Agent", "Task", "Skill", "mcp__gortex__explore", "mcp__gortex__search", "mcp__gortex__read", "mcp__gortex__relations", "mcp__gortex__trace", "mcp__gortex__analyze", "mcp__gortex__recall", "mcp__gortex__capabilities", "mcp__gortex__workspace", "mcp__gortex__change"]
 ---
 
 # PR Preparation Gate
+
+CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools (`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall back to native tools if Gortex is unavailable and say so. When working in a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view` (the session follows the directory it was spawned in); for claims about callers, implementers, impact, or tests also pass `require_fresh:true` (top level), and if it is refused or the result is not marked fresh, confirm the claim with native reads and searches. If a call is refused, use native tools on that worktree (absolute paths or `git -C <absolute worktree path>`). Never start, track, or reconfigure the Gortex daemon.
 
 Run every pre-push check in order. Gate on failures. Squash and push only when clean.
 
