@@ -1080,9 +1080,10 @@ drives `/plugin marketplace` update-detection, so they must never diverge. The C
   The allow-list now carries an EXPLICIT merge-scoped entry (`Bash(gh pr merge *)`) - safe because
   the floor deny outranks it in a marker session, and it enables prompt-free solo merge.
 - Default to PARALLEL subagents for independent work, but only when DISJOINT (different files / git
-  index): split by the resource being mutated, not just by logical task. FOREGROUND for anything that
-  writes/commits; BACKGROUND only for provably-zero-prompt read-only work (the standing background-agent
-  ban). Match rigor to blast radius (full rigor on the floor; light cadence on prose).
+  index): split by the resource being mutated, not just by logical task. Backgrounding follows the
+  PERMISSION MODE: in auto mode background is the default, writes and commits in the agent's own
+  worktree included; in a mode that can prompt, background only work whose every call is already
+  allowed. Match rigor to blast radius (full rigor on the floor; light cadence on prose).
 - The lead delegates context-heavy work (UAT, RCA, log greps, hostile review) to short-lived subagents
   that return CONCLUSIONS, keeping its own window for decisions + the checkpoint; respawn fresh at task
   boundaries.

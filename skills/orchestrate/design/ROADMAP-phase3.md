@@ -150,7 +150,7 @@ ad-hoc practice.
 - Default to PARALLEL sub-agents for independent work (matches `feedback_parallel_agents_default`).
   FOREGROUND for the most part; BACKGROUND ONLY where it is PROVABLY 0% chance of a
   permission/approval prompt or sandbox denial (pure read-only search/analysis) - the standing
-  `feedback_no_background_agents` / global background ban applies verbatim.
+  `feedback_no_background_agents` / global background ban applies verbatim. (Superseded 2026-12: see the SKILL.md PARALLEL bullet.)
 - Lead: push context-heavy work to sub-agents that return only the decision-relevant summary -
   UAT/screenshots, RCA, log greps, rebase-conflict resolution, hostile review, doc sweeps
   (extends `feedback_lead_delegate_to_preserve_context`). The lead's window should hold
