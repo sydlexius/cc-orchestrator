@@ -6,7 +6,7 @@
 # only ever PATCH `code-scanning/alerts/<n>` - it cannot be coerced into a merge-by-API or
 # any other mutation. `reason` is validated against GitHub's fixed enum.
 #
-# Canonical source: cc-orchestrator repo root; deployed by symlink into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; copied into ~/.claude/scripts/ by orchestrate-setup.py configure --apply.
 set -euo pipefail
 
 alert="${1:-}"

@@ -8,7 +8,7 @@
 # merge-by-API or any other endpoint. The verb is a fixed DELETE; no caller-supplied
 # -X/--method is accepted.
 #
-# Canonical source: cc-orchestrator repo root; deployed by symlink into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; copied into ~/.claude/scripts/ by orchestrate-setup.py configure --apply.
 set -euo pipefail
 
 branch="${1:-}"

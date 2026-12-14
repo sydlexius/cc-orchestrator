@@ -50,7 +50,7 @@
 # fail-closed on absence). A tool failure (gh/jq error, unresolvable id) exits
 # NONZERO with a LOUD stderr message - never a silent "not applicable".
 #
-# Canonical source: cc-orchestrator repo root; deployed Option-A into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; deployed Option-A into ~/.claude/scripts/.
 set -euo pipefail
 
 CODOKI_LOGIN="codoki-pr-intelligence[bot]"

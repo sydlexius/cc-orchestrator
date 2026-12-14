@@ -68,7 +68,7 @@ _CLEAN_CASCADE = None
 # ran _deploy_guard + _deploy_helper against the REAL ~/.claude/scripts - installing the
 # CHECKOUT's guard and helpers as the live floor. On 2026-09-22 that deployed an unmerged branch's
 # pr-watch.sh, and a branch editing the guard would have installed its unreviewed deny floor at
-# the next session restart. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
+# the next Bash call. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
 # process, for the in-process module imports) sees as HOME; main() creates and removes it.
 _ISO_HOME = None
 
@@ -727,7 +727,9 @@ def _run_checks():
         rc, out = run(["up", "--team", "stale_guard_team", "--repo", repo], env_overrides=stale_ov)
         check("#123: up warns (stale bundle) - loud WARNING block in output", "WARNING: STALE FLOOR GUARD" in out)
         check("#123: up warns (stale bundle) - names the configure remedy", "configure --apply" in out)
-        check("#123: up warns (stale bundle) - names restart remedy", "RESTART" in out)
+        check("#123: up warns (stale bundle) - guard is live without a restart",
+              "live on the next Bash call" in out
+              and "only if configure changed the hook wiring" in out and "RESTART" not in out)
         check("#123: up warns (stale bundle) - still exits 0 (non-fatal)", rc == 0)
         check("#123: up warns (stale bundle) - still arms session (SESSION ARMED)", "SESSION ARMED" in out)
 
@@ -780,6 +782,27 @@ def _run_checks():
         rc, out = run(["up", "--team", "demo", "--repo", repo], env_overrides=failov)
         check("fail-open guard -> up ABORTS (rc1)", rc == 1 and "failing open" in out)
         check("fail-open -> keyed marker REMOVED (no half-armed session)", not os.path.exists(marker))
+        check("fail-open inside tmux -> no stale-guard hint (that cause needs $TMUX unset)",
+              "LIKELY CAUSE (#312)" not in out)
+        # The same abort OUTSIDE tmux, with a PRE-#312 guard: it keys off $TMUX only, so it denies
+        # Tier-1 but cannot see the ccsid-keyed marker. `up` must say the guard is stale, and that
+        # the fix is a redeploy plus a re-run, with a restart only if the hook wiring changed.
+        oldguard = os.path.join(td, "oldguard.sh"); write_stub_guard(oldguard, selftest_rc=0)
+        _old_src = open(oldguard).read()
+        _tier1 = "if 'pulls/' in cmd"
+        assert _old_src.count(_tier1) == 1, "stub guard shape changed; update the pre-#312 stub"
+        open(oldguard, "w").write(_old_src.replace(
+            _tier1, "import os\nif not os.environ.get('TMUX'):\n    sys.exit(0)\n" + _tier1))
+        oldov = dict(_upov_ccsid); oldov["ORCHESTRATE_GUARD"] = oldguard
+        rc, out = run(["up", "--team", "demo", "--repo", repo], env_overrides=oldov, tmux=False)
+        check("#312 pre-#312 guard outside tmux -> up ABORTS (rc1) and names the stale guard",
+              rc == 1 and "armed self-test FAILED" in out and "LIKELY CAUSE (#312)" in out)
+        check("#312 stale-guard hint -> redeploy, then re-run `up`",
+              "(redeploys the guard), then re-run `up`" in out)
+        check("#312 stale-guard hint -> restart only if the hook wiring changed",
+              "(restart the session only if configure changed the hook wiring)" in out
+              and "RESTART" not in out)
+        check("#312 stale-guard abort -> ccsid marker REMOVED", not os.path.exists(_ccsid_marker))
 
         # Task 7: down removes ONLY this session's key, LEAVES foreign, GCs stale tombstones
         os.makedirs(floor_dir, exist_ok=True)
