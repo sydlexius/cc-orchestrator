@@ -492,6 +492,13 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ### 4f. Reply to all comments in batch
 
+**CodeRabbit findings: start the reply with `@coderabbitai`.** Put it in front of the text of every
+template below, for example `@coderabbitai Fixed in <sha>. <what changed>.` Without the mention
+CodeRabbit can confirm the fix and still leave the thread open. Follow it directly with the fix SHA
+or the reason, never with a command word such as `review`, which would start a review. Two
+exceptions: `reply-comment.sh --review` adds the mention itself and refuses a body that has one, and
+a reply to any other reviewer never mentions CodeRabbit.
+
 **CRITICAL -- two reply forms, never mix them up:**
 
 - `reply_type: "inline"` comments (inline diff annotations) -- use the **3-arg form**:

@@ -303,6 +303,21 @@ def main():
     rc, invoked = run_wrapper("reply-comment.sh", ["12", "@coderabbitai status"])
     check("#398 non-review top-level '@coderabbitai status' still posts (unchanged)",
           rc == 0 and "body=@coderabbitai status" in invoked)
+    rc, invoked = run_wrapper("reply-comment.sh", ["12", "555", "@coderabbitai Fixed in abc123."])
+    check("inline thread reply keeps its leading CodeRabbit mention",
+          rc == 0 and "body=@coderabbitai Fixed in abc123." in invoked)
+
+    # --- every file that tells an agent how to write a reply says to mention CodeRabbit ---
+    # PR #594: without the mention CodeRabbit confirmed a fix and still left its thread open.
+    for rel in ("commands/handle-review.md", "commands/review-stack.md",
+                "skills/orchestrate/SKILL.md",
+                "skills/orchestrate/templates/pr-triage-charter.md"):
+        with open(os.path.join(HERE, rel), encoding="utf-8") as fh:
+            text = " ".join(fh.read().split()).lower()
+        check(f"{rel} says to start a CodeRabbit reply with the mention",
+              "with `@coderabbitai`" in text and "then the fix sha or the reason" in text
+              or "start the reply with `@coderabbitai`" in text
+              and "directly with the fix sha or the reason" in text)
 
     print()
     if FAILS:

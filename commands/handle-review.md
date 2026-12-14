@@ -695,7 +695,14 @@ the SKILL.md MERGE-READY precondition checks. Never present it as having gated t
 
 ## Step 6 -- Compose replies
 
-For each open comment, draft a reply:
+For each open comment, draft a reply.
+
+**CodeRabbit findings: start the reply with `@coderabbitai`.** Put it in front of the text of every
+template below, for example `@coderabbitai Fixed in <sha>. <what changed>.` Without the mention
+CodeRabbit can confirm the fix and still leave the thread open. Follow it directly with the fix SHA
+or the reason, never with a command word such as `review`, which would start a review. Two
+exceptions: `reply-comment.sh --review` adds the mention itself and refuses a body that has one, and
+a reply to any other reviewer never mentions CodeRabbit.
 
 **bug / spec-drift / test-gap (fixed):**
 
