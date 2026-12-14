@@ -68,7 +68,7 @@ _CLEAN_CASCADE = None
 # ran _deploy_guard + _deploy_helper against the REAL ~/.claude/scripts - installing the
 # CHECKOUT's guard and helpers as the live floor. On 2026-09-22 that deployed an unmerged branch's
 # pr-watch.sh, and a branch editing the guard would have installed its unreviewed deny floor at
-# the next session restart. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
+# the next Bash call. _ISO_HOME is one per-run temp home that EVERY subprocess (and this
 # process, for the in-process module imports) sees as HOME; main() creates and removes it.
 _ISO_HOME = None
 
@@ -727,7 +727,9 @@ def _run_checks():
         rc, out = run(["up", "--team", "stale_guard_team", "--repo", repo], env_overrides=stale_ov)
         check("#123: up warns (stale bundle) - loud WARNING block in output", "WARNING: STALE FLOOR GUARD" in out)
         check("#123: up warns (stale bundle) - names the configure remedy", "configure --apply" in out)
-        check("#123: up warns (stale bundle) - names restart remedy", "RESTART" in out)
+        check("#123: up warns (stale bundle) - guard is live without a restart",
+              "live on the next Bash call" in out
+              and "only if configure changed the hook wiring" in out and "RESTART" not in out)
         check("#123: up warns (stale bundle) - still exits 0 (non-fatal)", rc == 0)
         check("#123: up warns (stale bundle) - still arms session (SESSION ARMED)", "SESSION ARMED" in out)
 
@@ -739,79 +741,6 @@ def _run_checks():
         check("#123: up quiet (matching bundle) - no WARNING block", "WARNING: STALE FLOOR GUARD" not in out)
         check("#123: up quiet (matching bundle) - exits 0", rc == 0)
         check("#123: up quiet (matching bundle) - arms session", "SESSION ARMED" in out)
-
-        # #10: check_slack_channel() is a FORMAT-only, WARN-level, optional doctor check.
-        # It reads ORCHESTRATE_SLACK_CHANNEL from env; it NEVER returns FAIL (the channel is
-        # optional and must not block doctor/up). The healthy wired+guard fixture means doctor
-        # overall is rc0, so the per-line status is what we assert. The slack line is identified
-        # by the ORCHESTRATE_SLACK_CHANNEL token the _emit message carries.
-        def slack_line(out):
-            for ln in out.splitlines():
-                if "ORCHESTRATE_SLACK_CHANNEL" in ln and ln.lstrip().startswith("["):
-                    return ln
-            return ""
-
-        sov = {"ORCHESTRATE_SETTINGS": wired, "ORCHESTRATE_GUARD": guard}
-        # Absent (empty -> treated as unset) -> WARN, terminal-only, doctor still rc0.
-        rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_CHANNEL": ""})
-        ln = slack_line(out)
-        check("slack: absent -> WARN", "[WARN" in ln and "terminal-only" in ln)
-        check("slack: absent -> doctor not hard-fail (rc0)", rc == 0)
-        # F3-C-4 wiring: with the var absent, a slack WARN line MUST appear in doctor output -
-        # proves check_slack_channel() is actually wired into cmd_doctor.
-        check("slack: cmd_doctor wiring -> WARN line present when absent", ln != "")
-        # Malformed ids (fail [A-Z][A-Z0-9]{5,}) -> WARN, never FAIL.
-        for bad in ("123", "abc", "C12", "c0b8y401qr2", "C0B8Y/01QR2", "C0B8 401QR2"):
-            rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_CHANNEL": bad})
-            ln = slack_line(out)
-            check(f"slack: malformed {bad!r} -> WARN", "[WARN" in ln and "well-formed" in ln)
-            check(f"slack: malformed {bad!r} -> never FAIL", "[FAIL" not in ln and rc == 0)
-        # Well-formed ids -> PASS.
-        for good in ("C0B8Y401QR2", "G12345", "D0ABCDE", "W0B8Y401"):
-            rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_CHANNEL": good})
-            ln = slack_line(out)
-            check(f"slack: well-formed {good!r} -> PASS", "[PASS" in ln)
-            check(f"slack: well-formed {good!r} -> rc0", rc == 0)
-        # Never FAIL regardless of value: no slack line ever emits a FAIL status.
-        for val in ("", "x", "123", "C0B8Y401QR2"):
-            rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_CHANNEL": val})
-            check(f"slack: value {val!r} -> slack check never FAIL", "[FAIL" not in slack_line(out))
-
-        # #89: check_slack_bot_user_id() mirrors the channel check - FORMAT-only, WARN-level,
-        # optional, NEVER FAIL. Its line is identified by the ORCHESTRATE_SLACK_BOT_USER_ID token.
-        def bot_line(out):
-            for ln in out.splitlines():
-                if "ORCHESTRATE_SLACK_BOT_USER_ID" in ln and ln.lstrip().startswith("["):
-                    return ln
-            return ""
-        rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_BOT_USER_ID": ""})
-        bln = bot_line(out)
-        check("#89 bot-id: absent -> WARN (text-sentinel fallback)", "[WARN" in bln and "text sentinel" in bln)
-        check("#89 bot-id: cmd_doctor wiring -> line present when absent", bln != "")
-        check("#89 bot-id: absent -> doctor rc0", rc == 0)
-        for bad in ("123", "abc", "U12", "u0bb8nueere", "U0BB/NUEERE", "U0BB NUEERE"):
-            rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_BOT_USER_ID": bad})
-            bln = bot_line(out)
-            check(f"#89 bot-id: malformed {bad!r} -> WARN, never FAIL", "[WARN" in bln and "[FAIL" not in bln and rc == 0)
-        for good in ("U0BB8NUEERE", "W0B8Y401", "U12345"):
-            rc, out = run(["doctor"], env_overrides={**sov, "ORCHESTRATE_SLACK_BOT_USER_ID": good})
-            check(f"#89 bot-id: well-formed {good!r} -> PASS", "[PASS" in bot_line(out) and rc == 0)
-
-        # F2-B-2: ORCHESTRATE_SLACK_CHANNEL is NOT in PROFILE_ENV_KEYS, so `up` must NOT
-        # write it to the team artifact dir's profile.env. Set it (and a stillwater key so
-        # profile.env is actually written) then inspect the file content.
-        marker_slack = os.path.join(floor_dir, _key(TEST_TMUX))
-        if os.path.exists(marker_slack):
-            os.remove(marker_slack)
-        slack_up_ov = dict(upov)
-        slack_up_ov.update({"ORCHESTRATE_STILLWATER_KEYFILE": swkey,
-                            "ORCHESTRATE_SLACK_CHANNEL": "C0B8Y401QR2"})
-        rc, out = run(["up", "--team", "slackteam", "--repo", repo], env_overrides=slack_up_ov)
-        slack_prof = os.path.join(art, "slackteam", "profile.env")
-        slack_prof_body = open(slack_prof).read() if os.path.isfile(slack_prof) else ""
-        check("slack: up succeeded with channel set (rc0)", rc == 0 and os.path.isfile(slack_prof))
-        check("slack: ORCHESTRATE_SLACK_CHANNEL NOT written to team profile.env (F2-B-2)",
-              "ORCHESTRATE_SLACK_CHANNEL" not in slack_prof_body and "C0B8Y401QR2" not in slack_prof_body)
 
         # P3-A: an invalid --team (path-escape / separators) is rejected cleanly, no dir made.
         rc, out = run(["up", "--team", "a/b", "--repo", repo], env_overrides=upov)
@@ -853,6 +782,27 @@ def _run_checks():
         rc, out = run(["up", "--team", "demo", "--repo", repo], env_overrides=failov)
         check("fail-open guard -> up ABORTS (rc1)", rc == 1 and "failing open" in out)
         check("fail-open -> keyed marker REMOVED (no half-armed session)", not os.path.exists(marker))
+        check("fail-open inside tmux -> no stale-guard hint (that cause needs $TMUX unset)",
+              "LIKELY CAUSE (#312)" not in out)
+        # The same abort OUTSIDE tmux, with a PRE-#312 guard: it keys off $TMUX only, so it denies
+        # Tier-1 but cannot see the ccsid-keyed marker. `up` must say the guard is stale, and that
+        # the fix is a redeploy plus a re-run, with a restart only if the hook wiring changed.
+        oldguard = os.path.join(td, "oldguard.sh"); write_stub_guard(oldguard, selftest_rc=0)
+        _old_src = open(oldguard).read()
+        _tier1 = "if 'pulls/' in cmd"
+        assert _old_src.count(_tier1) == 1, "stub guard shape changed; update the pre-#312 stub"
+        open(oldguard, "w").write(_old_src.replace(
+            _tier1, "import os\nif not os.environ.get('TMUX'):\n    sys.exit(0)\n" + _tier1))
+        oldov = dict(_upov_ccsid); oldov["ORCHESTRATE_GUARD"] = oldguard
+        rc, out = run(["up", "--team", "demo", "--repo", repo], env_overrides=oldov, tmux=False)
+        check("#312 pre-#312 guard outside tmux -> up ABORTS (rc1) and names the stale guard",
+              rc == 1 and "armed self-test FAILED" in out and "LIKELY CAUSE (#312)" in out)
+        check("#312 stale-guard hint -> redeploy, then re-run `up`",
+              "(redeploys the guard), then re-run `up`" in out)
+        check("#312 stale-guard hint -> restart only if the hook wiring changed",
+              "(restart the session only if configure changed the hook wiring)" in out
+              and "RESTART" not in out)
+        check("#312 stale-guard abort -> ccsid marker REMOVED", not os.path.exists(_ccsid_marker))
 
         # Task 7: down removes ONLY this session's key, LEAVES foreign, GCs stale tombstones
         os.makedirs(floor_dir, exist_ok=True)

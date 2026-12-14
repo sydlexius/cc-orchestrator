@@ -115,28 +115,28 @@ if [ "${1:-}" = "--self-test" ]; then
   # (1) below threshold (huge budget) -> no warn, exit 0.
   st_out=$(printf '{"session_id":"below","tool_input":{"a":"b"},"tool_response":"%s"}' "$st_small" \
     | ORCHESTRATE_CTXMETER_DIR="$st_dir" ORCHESTRATE_CONTEXT_BUDGET_TOKENS=1000000 "$0" 2>&1); st_rc=$?
-  { [ "$st_rc" -eq 0 ] && ! printf '%s' "$st_out" | grep -q 'CTX-METER'; } \
+  { [ "$st_rc" -eq 0 ] && ! grep -q 'CTX-METER' <<<"$st_out"; } \
     || st_fail="below-threshold (rc=$st_rc out=$st_out)"
 
   # (2a) crossing 70% -> warn fires once.
   if [ -z "$st_fail" ]; then
     st_out=$(printf '{"session_id":"w","tool_input":{},"tool_response":"%s"}' "$st_big" \
       | ORCHESTRATE_CTXMETER_DIR="$st_dir" ORCHESTRATE_CONTEXT_BUDGET_TOKENS=1000 "$0" 2>&1); st_rc=$?
-    { [ "$st_rc" -eq 0 ] && printf '%s' "$st_out" | grep -q '70%'; } \
+    { [ "$st_rc" -eq 0 ] && grep -q '70%' <<<"$st_out"; } \
       || st_fail="crossing-70 (rc=$st_rc out=$st_out)"
   fi
   # (2b) second small call, still 70-85% -> NO re-warn (fires at most once).
   if [ -z "$st_fail" ]; then
     st_out=$(printf '{"session_id":"w","tool_input":{},"tool_response":"%s"}' "$st_small" \
       | ORCHESTRATE_CTXMETER_DIR="$st_dir" ORCHESTRATE_CONTEXT_BUDGET_TOKENS=1000 "$0" 2>&1); st_rc=$?
-    { [ "$st_rc" -eq 0 ] && ! printf '%s' "$st_out" | grep -q 'CTX-METER'; } \
+    { [ "$st_rc" -eq 0 ] && ! grep -q 'CTX-METER' <<<"$st_out"; } \
       || st_fail="no-rewarn (rc=$st_rc out=$st_out)"
   fi
   # (3) crossing 85% in one call -> hard warn fires.
   if [ -z "$st_fail" ]; then
     st_out=$(printf '{"session_id":"h","tool_input":{},"tool_response":"%s"}' "$st_huge" \
       | ORCHESTRATE_CTXMETER_DIR="$st_dir" ORCHESTRATE_CONTEXT_BUDGET_TOKENS=1000 "$0" 2>&1); st_rc=$?
-    { [ "$st_rc" -eq 0 ] && printf '%s' "$st_out" | grep -q '85%'; } \
+    { [ "$st_rc" -eq 0 ] && grep -q '85%' <<<"$st_out"; } \
       || st_fail="crossing-85 (rc=$st_rc out=$st_out)"
   fi
   # (4) malformed JSON -> exit 0, silent (fail-open).

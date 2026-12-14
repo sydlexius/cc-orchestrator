@@ -30,7 +30,7 @@
 # git mutation, no network mutation (the LanguageTool server is local), no allow-list change,
 # no floor change. The stdin temp file is 0600 and cleaned on EXIT.
 #
-# Canonical source: cc-orchestrator repo root. Reached by the prep-pr / new-issue command
+# Canonical source: cc-orchestrator scripts/. Reached by the prep-pr / new-issue command
 # flows via the repo-local path (dev) or ${CLAUDE_PLUGIN_ROOT}/scripts/ (plugin install), so
 # it needs no stable-path (~/.claude/scripts) deployment -- unlike the live gh-*/ship-gate
 # helpers that other scripts invoke by absolute ~/.claude/scripts path.

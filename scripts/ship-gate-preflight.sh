@@ -682,7 +682,7 @@ if [ -n "$expected" ]; then
   missing=""
   while IFS= read -r _ctx; do
     [ -n "$_ctx" ] || continue
-    printf '%s\n' "$present" | grep -Fxq -- "$_ctx" || missing="${missing}${missing:+, }${_ctx}"
+    grep -Fxq -- "$_ctx" <<<"$present" || missing="${missing}${missing:+, }${_ctx}"
   done <<<"$expected"
   if [ -n "$missing" ]; then
     # "did not run (absent from the rollup)", never "NEVER RAN": GitHub populates the
@@ -845,7 +845,7 @@ findings_line="$(printf '%s\n' "$unreplied_out" \
 if [ -n "$findings_line" ]; then
   findings="$(printf '%s\n' "$findings_line" \
     | sed -n 's/.*Review-body comments with actionable findings:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
-  if ! printf '%s' "$findings" | grep -Eq '^[0-9]+$'; then
+  if ! grep -Eq '^[0-9]+$' <<<"$findings"; then
     echo "BLOCK: review-body findings line present but its count is non-numeric on #$pr (cannot verify review state)." >&2
     echo "RESULT: BLOCK -- review gate unverifiable (non-numeric count). [#$pr $repo]" >&2
     exit 2

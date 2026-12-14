@@ -13,7 +13,7 @@
 # accepted; each subcommand pins POST. So no input can reach a /merge, --admin, or arbitrary
 # endpoint. Repo and (for inline) the HEAD commit sha are resolved internally.
 #
-# Canonical source: cc-orchestrator repo root; deployed by symlink into ~/.claude/scripts/.
+# Canonical source: cc-orchestrator scripts/; copied into ~/.claude/scripts/ by orchestrate-setup.py configure --apply.
 set -euo pipefail
 
 die() { echo "gh-comment: $1" >&2; exit 2; }
