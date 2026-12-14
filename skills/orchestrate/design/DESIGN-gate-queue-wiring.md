@@ -222,7 +222,7 @@ depends on units A to D, a period of clean running, and the two open questions b
   `GATEQ_HOME` and a hand-set `GATEQ_HOLDER` (pool section 7). Unit E owns all of them.
 - THE ESCAPE HATCH (decided by the maintainer): when the queue is broken, the agent ASKS THE MAINTAINER to run the command himself
   with the `!` prefix, which no PreToolUse hook sees. There is NO agent-usable bypass. The ask names the EXACT command and what
-  failed, and goes to Slack in that PR's thread.
+  failed, and goes to the terminal as a `▶ NEEDS YOU` card.
 - STAGING: (1) an advisory rule in `orchestrate-steer.sh` first, to measure how often the old path is still taken; (2) the deny only
   after the queue has run cleanly for a while (the criterion is the maintainer's); (3) the deny lives in `orchestrate-guard.sh` and
   is a DENY-AUTHORITY change: a `_PF_*` fragment with an isolating vector, a BLOCK vector in `--assert-coverage`, the full
