@@ -49,8 +49,8 @@ VERDICT: READY | STEER | NO-PLAN
 - READY: the plan holds up; the lead may brief from it as written. Cite which of the 6 checks you evaluated + a 1-line scope + the files in play.
 - STEER: the plan is unshaped - list each gap mapped to its check number, and give the CORRECTED
   DESIGN the lead should brief the implementer with. STEER is a GRADE, not an instruction to post
-  anything: draft no `@coderabbitai <feedback>` text (NEVER STEER A CR CODING PLAN, user-global
-  CLAUDE.md, no carve-out; supersedes the "post the steer" loop used before #314).
+  anything: draft no `@coderabbitai <feedback>` text. Nobody steers a CR plan, with no exception
+  (supersedes the "post the steer" loop used before #314).
 - NO-PLAN: no usable CR Coding Plan exists (e.g. the issue body points at a prior attempt). State
   exactly what a hand-written spec must contain. Never draft a request for CodeRabbit to generate a
   plan: asking CodeRabbit for anything that spends its budget is the maintainer's call alone.

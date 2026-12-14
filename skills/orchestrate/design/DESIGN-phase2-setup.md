@@ -58,7 +58,7 @@ latency irrelevant, and it does JSON/settings inspection + file scaffolding that
      `templates/required-permissions.md`; PRINT any missing ones (WARN). Auto bots stall on an
      un-allow-listed Bash call, so this is a real pre-flight.
 
-### `up --team <name> --repo <path> [--spacing <sec>]`
+### `up --team <name> --repo <path> [--spacing <min>]`
 - **Purpose:** arm a session: gate on prerequisites, scaffold artifacts, arm the marker, prove the
   floor.
 - **Behavior (ordered; abort on any hard FAIL before the marker is armed):**
