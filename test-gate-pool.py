@@ -1273,7 +1273,7 @@ def case_off_runner_alone(tmp, home):
 # --- the runner with a budget configured --------------------------------------------------------
 # NO SLEEP IS A SYNCHRONIZATION. A case waits for FACTS with a bounded deadline (`wait_for`): a
 # step's started file, a wait line on stderr, a process exit. A step that must stay running
-# blocks on a FIFO until the case opens it. "The third gate waits" is a STATE assertion (its
+# blocks on a FIFO until the case sends it a line. "The third gate waits" is a STATE assertion (its
 # ticket says waiting, its step never started) made while the holders are provably blocked.
 # A production waiter notices a release on its next 1 s poll, so each such hand-over costs about
 # a second; no test-only seam shortens it.
@@ -1417,19 +1417,23 @@ def gated(tmp, tag):
     (run string, started file, fifo)."""
     started, fifo = os.path.join(tmp, tag + ".started"), os.path.join(tmp, tag + ".fifo")
     os.mkfifo(fifo)
-    return f"echo x > '{started}'; cat '{fifo}' > /dev/null", started, fifo
+    return f"echo x > '{started}'; read -r go < '{fifo}'", started, fifo
 
 
-def _open_for_write(fifo):
+def _send_line(fifo):
+    """The go signal is DATA, never the end of file: macOS can lose the wakeup of a reader that
+    blocks in read() just as a FIFO's last writer closes, and it then sleeps for good (#598).
+    drop() may still release by end of file: its stdin is an anonymous pipe, which lost none."""
     try:                                   # ENXIO until a reader has the FIFO open
-        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        with open(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK), "wb", buffering=0) as f:
+            f.write(b"\n")
         return True
     except OSError:
         return False
 
 
 def let_go(fifo):
-    wait_for(f"a reader on {os.path.basename(fifo)}", lambda: _open_for_write(fifo))
+    wait_for(f"a reader on {os.path.basename(fifo)}", lambda: _send_line(fifo))
 
 
 def one_step(run, head=""):
@@ -1697,6 +1701,24 @@ def case_e2e_rejected_costing(tmp, home):
     same("rejected while costing: main() hands the bytes it costed to the run: the invalid "
          "config is rejected even though the file on disk is valid",
          (rc, os.path.exists(fwd)), (2, False))
+
+
+@e2e
+def case_let_go(tmp, home):
+    # #598: the case keeps a writer open, so no reader can see an end of file here. A step that
+    # waits for one, or a let_go() that sends no line, fails every time and not once in 100.
+    def py(name, src, *args):
+        fifo = os.path.join(tmp, name + ".fifo"); os.mkfifo(fifo)
+        files = [os.path.join(tmp, name + end) for end in (".started", ".record")]
+        return py_step(tmp, name + ".py", src, *files, *args, fifo), fifo
+    for tag, (run, fifo) in (("gated()", gated(tmp, "go")[::2]), ("REC_STEP", py("rec", REC_STEP, "99")),
+                             ("TSTP_STEP", py("tstp", TSTP_STEP))):
+        writer = os.open(fifo, os.O_RDWR)
+        p = subprocess.Popen(["/bin/sh", "-c", run]); _LIVE.append(p)
+        let_go(fifo)
+        same(f"let go: a step that waits in {tag} ends on the line let_go() sends, with no end of "
+             "file", ended(p, timeout=30), 0)
+        os.close(writer)
 
 
 @e2e
@@ -2019,7 +2041,7 @@ signal.alarm(60)
 with open(started, "w") as f:
     f.write("x")
 with open(fifo) as f:                      # blocks until the case lets the step go
-    f.read()
+    f.readline()
 with open(record, "w") as f:
     json.dump(got, f)
 """
@@ -2045,7 +2067,7 @@ with open(started, "w") as f:
     f.write(str(os.getpid()))
 if fifo:
     with open(fifo) as f:                  # blocks until the case lets the step go
-        f.read()
+        f.readline()
     sys.exit(0)
 while True:
     signal.pause()
@@ -2432,7 +2454,7 @@ def case_serial_tstp(tmp, home):
     # The step ends while the runner is still stopped. A step that is gone, or never records,
     # is a FAIL of the check below by name, not a crash of the case.
     with contextlib.suppress(AssertionError):
-        wait_for("a reader on the fifo", lambda: _open_for_write(fifo), timeout=15)
+        wait_for("a reader on the fifo", lambda: _send_line(fifo), timeout=15)
         wait_for("the step's record", lambda: read(record) != "", timeout=15)
     seen = read(record)
     os.kill(p.pid, signal.SIGCONT)
@@ -2605,6 +2627,7 @@ CASES = [
     ("off-golden", case_off_golden), ("off-runner-alone", case_off_runner_alone),
     ("config-table", case_config_table), ("cost-table", case_cost_table), ("weight", case_weight),
     ("e2e-refusals", case_e2e_refusals), ("e2e-rejected-costing", case_e2e_rejected_costing),
+    ("let-go", case_let_go),
     ("e2e-three-gates", case_e2e_three_gates), ("e2e-over-budget", case_e2e_over_budget),
     ("e2e-undeclared", case_e2e_undeclared), ("e2e-timeout", case_e2e_timeout),
     ("e2e-interrupt", case_e2e_interrupt), ("e2e-budget-removed", case_e2e_budget_removed),
