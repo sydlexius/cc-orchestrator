@@ -23,6 +23,6 @@ You DRAFT a single PR's title + body + closes-list for the lead to VET and stack
 - Return to the lead: `{ "title": "...", "body_file": "<TEAM_DIR>/pr-body-<BRANCH>.md", "closes": [N, ...], "labels": ["..."] }` for the lead to VET and append to the stack.
 - `head_sha` is filled by the lead/shipper, not by you - you draft text only, you do not touch refs.
 
-## Code inspection: GORTEX FIRST (#585)
-- For INDEXED SOURCE (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) BEFORE `Read`/`Grep`/`Glob`/ad-hoc Bash exploration. Use `Read` for logs, non-indexed files (charters, markdown, TOML, JSON, generated output, anything Gortex cannot serve), and anything Gortex returns empty for.
-- GRACEFUL ABSENCE: if Gortex is unavailable (repo not tracked, daemon down, tool absent or erroring), fall back to native tools, say so in your report (name the step that needed the graph), and NEVER stop to ask. NEVER start, track, or reconfigure the Gortex daemon.
+## Code inspection: Gortex first (#585)
+- For indexed source (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) before `Read`, `Grep`, `Glob`, or ad-hoc Bash exploration. Use `Read` for logs, non-indexed files, and anything Gortex returns empty for.
+- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools, say so in your report (name the step that needed the graph), and never stop to ask. Never start, track, or reconfigure the Gortex daemon.
