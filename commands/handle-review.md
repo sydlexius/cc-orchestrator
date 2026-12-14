@@ -6,7 +6,7 @@ allowed-tools: ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Agent", "Task"
 
 # Handle PR Review
 
-CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools (`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall back to native tools if Gortex is unavailable and say so. When working in a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view` (the session follows the directory it was spawned in); if a call is refused, use native tools for it. Never start, track, or reconfigure the Gortex daemon.
+CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools (`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall back to native tools if Gortex is unavailable and say so. When working in a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view` (the session follows the directory it was spawned in); for claims about callers, implementers, impact, or tests also pass `require_fresh:true` (top level), and if it is refused or the result is not marked fresh, confirm the claim with native reads and searches. If a call is refused, use native tools on that worktree (absolute paths or `git -C <absolute worktree path>`). Never start, track, or reconfigure the Gortex daemon.
 
 Resolve all open bot review comments in a single pass. The invariant: **one push,
 after all fixes are complete**. Never push per-comment.

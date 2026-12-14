@@ -45,19 +45,20 @@ SHARED_BLOCK = [
     "use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, "
     "`analyze`, `recall`) before `Read`, `Grep`, `Glob`, or ad-hoc Bash exploration. Use `Read` for "
     "logs, non-indexed files, and anything Gortex returns empty for.",
-    "- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools, "
-    "say so in your report (name the step that needed the graph), and never stop to ask. Never "
+    "- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools on the assigned "
+    "checkout, say so in your report (name the step that needed the graph), and never stop to ask. Never "
     "start, track, or reconfigure the Gortex daemon.",
     "- Pin the checkout: your Gortex session follows the directory you were spawned in, not the "
     "worktree you were assigned. When your task names a worktree, pass "
     "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` and, beside it (not inside it), "
     "`require_exact:true` on every Gortex call that accepts `view`; without them you may read a "
     "different checkout. If a call is refused, treat Gortex as unavailable for that call and use "
-    "native tools.",
+    "native tools on the assigned worktree (absolute paths or `git -C <absolute worktree path>`), "
+    "and say so in your report.",
     "- Fresh relationships: for claims about callers, implementers, impact, or tests in a worktree, "
     "also pass `require_fresh:true` (top level, beside `view`). If it is refused or the result is "
     "not marked fresh, confirm the claim with native reads and searches of the assigned checkout "
-    "and say so in your report.",
+    "and say so.",
 ]
 CMD_LINE = (
     "CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools "
@@ -65,8 +66,11 @@ CMD_LINE = (
     "back to native tools if Gortex is unavailable and say so. When working in a worktree, pass "
     "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` and, beside it (not inside it), "
     "`require_exact:true` on every Gortex call that accepts `view` (the session follows the "
-    "directory it was spawned in); if a call is refused, use native tools for it. Never start, "
-    "track, or reconfigure the Gortex daemon.")
+    "directory it was spawned in); for claims about callers, implementers, impact, or tests also "
+    "pass `require_fresh:true` (top level), and if it is refused or the result is not marked fresh, "
+    "confirm the claim with native reads and searches. If a call is refused, use native tools on "
+    "that worktree (absolute paths or `git -C <absolute worktree path>`). Never start, track, or "
+    "reconfigure the Gortex daemon.")
 MANDATE = re.compile(r"`?Read`?\s*[/,]\s*`?Grep`?\s*(?:[/,]|,?\s*and)\s*`?Glob`?\s+(?:tools?\s+)?for\s+all\s+file\s+inspection", re.I)
 MANDATE_FILES = ["CLAUDE.md", "engage-ralph-loop.md", "skills/orchestrate/SKILL.md"]
 
@@ -236,6 +240,10 @@ def self_test(root):
         ("command list spread over lines", "commands/review-stack.md", lambda t: t.replace('"Bash", ', '"Bash",\n  ', 1)),
         ("command list unclosed", "commands/autofix-pr.md", lambda t: t.replace('"Grep"]', '"Grep"', 1)),
         ("command loses allowed-tools line", "commands/post-merge-cleanup.md", lambda t: t.replace("allowed-tools:", "x-tools:", 1)),
+        ("command loses require_fresh", "commands/handle-review.md", lambda t: t.replace("`require_fresh:true`", "`x`")),
+        ("charter loses the assigned-worktree binding", T % "pr-triage", lambda t: t.replace("`git -C <absolute worktree path>`", "git")),
+        ("command loses the worktree binding", "commands/review-stack.md", lambda t: t.replace("`git -C <absolute worktree path>`", "git")),
+        ("charter loses assigned checkout in absence", T % "planner", lambda t: t.replace("native tools on the assigned checkout", "native tools")),
         ("charter loses require_exact", T % "pr-triage", lambda t: t.replace("`require_exact:true`", "`x`")),
         ("charter loses require_fresh", T % "plan-steward", lambda t: t.replace("`require_fresh:true`", "`x`")),
         ("command loses require_exact", "commands/merge-pr.md", lambda t: t.replace("`require_exact:true`", "`x`")),
