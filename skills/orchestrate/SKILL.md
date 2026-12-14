@@ -53,9 +53,12 @@ instantiated charter as the prompt, exactly as before - the definition body is a
 pointer, because a definition cannot carry per-spawn placeholder values. What this does
 and does not buy:
 - It NARROWS: a role without `Edit`/`Write` does not have those tools, and no role is
-  granted a write-capable MCP tool (adversarial-review alone gets the Playwright browser
-  tools its #53 rendered-evidence rule needs; a different Playwright install names them
-  differently, so its charter's UNVERIFIABLE path still applies there). Measured for all 8 roles as NAMED split-pane teammates, the mode
+  granted a write-capable MCP tool, with two deliberate exceptions. adversarial-review gets
+  the Playwright browser tools its #53 rendered-evidence rule needs (a different Playwright
+  install names them differently, so its charter's UNVERIFIABLE path still applies there).
+  The implementer gets three mutating Gortex tools (`mcp__gortex__edit`, `refactor`,
+  `remember`) so it can edit indexed source through the graph (#585); every other role
+  that inspects code gets only the read-only Gortex set, and pr-shipper gets none. Measured for all 8 roles as NAMED split-pane teammates, the mode
   this skill requires.
 - Only `tools` is relied on. #426 measured `omitClaudeMd` IGNORED for split-pane
   teammates and `effort` IGNORED for every teammate, so neither appears in a definition,
