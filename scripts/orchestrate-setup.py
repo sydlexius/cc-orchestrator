@@ -2,7 +2,7 @@
 """orchestrate-setup.py - bootstrap/teardown for an orchestrate session.
 
   doctor [--repo PATH]                          read-only prerequisite check (exit 0 ok, 1 hard-fail)
-  up --team NAME --repo PATH [--spacing SEC]    arm a session (scaffold + marker + armed self-test)
+  up --team NAME --repo PATH [--spacing MIN]    arm a session (scaffold + marker + armed self-test)
   down [--team NAME]                            disarm (rm marker + print teardown checklist)
 
 Design: ~/.claude/skills/orchestrate/design/DESIGN-phase2-setup.md
@@ -3130,8 +3130,8 @@ def main():
     u = sub.add_parser("up")
     u.add_argument("--team", required=True)
     u.add_argument("--repo", required=True)
-    u.add_argument("--spacing", default="12",
-                   help="approx minutes between pr-shipper pushes (default: 12)")
+    u.add_argument("--spacing", default="0",
+                   help="minimum minutes between pr-shipper PR opens (default: 0, no wait)")
     u.add_argument("--slug",
                    help="owner/name slug override (belt-and-suspenders for unparseable remotes); "
                         "bypasses remote URL derivation, no security check skipped")
