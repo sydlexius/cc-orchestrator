@@ -22,6 +22,11 @@
 # its review id, so pass --review when acking such a finding via a top-level
 # comment to make the ack detectable.
 #
+# WITHOUT --review, start a reply to a CodeRabbit finding with @coderabbitai, then
+# the fix SHA or the reason, never with a command word such as "review" right
+# after the mention. Without the mention CodeRabbit can leave a fixed thread
+# open. A reply to any other reviewer never carries it.
+#
 # --review BODY RULE (#398): with --review, the caller's body must NOT contain
 # its own @coderabbitai mention (case-insensitive, complete token). The review
 # id is already the ack token and this helper appends the only mention needed

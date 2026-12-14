@@ -3,7 +3,7 @@
 Stubs `gh` via PATH (records its args, exits 0) so no network/auth is needed; asserts the
 refuse-vs-passthrough behavior AND the construction guarantee (no wrapper can call a merge
 endpoint). Wrappers are invoked via `bash <wrapper>` so +x is not required to test."""
-import os, subprocess, sys, tempfile
+import os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILS = []
@@ -303,6 +303,49 @@ def main():
     rc, invoked = run_wrapper("reply-comment.sh", ["12", "@coderabbitai status"])
     check("#398 non-review top-level '@coderabbitai status' still posts (unchanged)",
           rc == 0 and "body=@coderabbitai status" in invoked)
+    rc, invoked = run_wrapper("reply-comment.sh", ["12", "555", "@coderabbitai Fixed in abc123."])
+    check("inline thread reply keeps its leading CodeRabbit mention",
+          rc == 0 and "body=@coderabbitai Fixed in abc123." in invoked)
+
+    # --- every file that tells an agent how to write a reply says to mention CodeRabbit ---
+    # PR #594: without the mention CodeRabbit confirmed a fix and still left its thread open.
+    # Each rule is matched from its sentence start, so a "never" in front of it fails too.
+    templates = "coderabbit findings: start the reply with `@coderabbitai`."
+    no_command = "never with a command word such as `review`"
+    ack, others = "adds the mention itself", "any other reviewer never"
+    for rel, needles in (
+            ("commands/handle-review.md", ("**" + templates, no_command, ack, others)),
+            ("commands/review-stack.md", ("**" + templates, no_command, ack, others)),
+            ("skills/orchestrate/SKILL.md",
+             (". start a reply to a coderabbit finding with `@coderabbitai`, then the fix sha or the reason",
+              no_command, ack, others)),
+            ("skills/orchestrate/templates/pr-triage-charter.md",
+             (". start a drafted reply to a coderabbit inline finding with `@coderabbitai`, then the fix sha or the reason",
+              no_command, ". never put a mention in a `--review` ack (the helper adds it) or in a reply to any other reviewer")),
+            ("skills/orchestrate/templates/schemas.md",
+             (". start a `reply_text` for a coderabbit finding with `@coderabbitai`", no_command, others,
+              '"reply_text": "@coderabbitai fixed in abc123."')),
+            ("scripts/reply-comment.sh",
+             ("without --review, start a reply to a coderabbit finding with @coderabbitai, then the fix sha or the reason",
+              'never with a command word such as "review"', others))):
+        with open(os.path.join(HERE, rel), encoding="utf-8") as fh:
+            text = " ".join(w for w in fh.read().split() if w != "#").lower()
+        missing = [n for n in needles if n not in text]
+        check(f"{rel} carries the CodeRabbit mention rule and its exceptions"
+              + (f" (missing: {missing})" if missing else ""), not missing)
+
+    # A bare template gets copied bare, so every reply body in the two commands carries the slot.
+    opener = (r"(?:Fixed in <|Tracked in #|Tracking in #|This is wired in|Wired in PR|Already addressed in"
+              r"|Acknowledged\. This|<evidence-based|<Explanation of why|<reply text>|<text>)")
+    for rel, floor in (("commands/handle-review.md", 10), ("commands/review-stack.md", 11)):
+        with open(os.path.join(HERE, rel), encoding="utf-8") as fh:
+            text = fh.read()
+        slots = len(re.findall("<mention>" + opener, text))
+        bare = [text[m.start():m.start() + 40].strip() for m in
+                re.finditer(r"""(?m)(?:^[ \t]*|['"])(?=""" + opener + ")", text)
+                if not text[m.end():].startswith('Fixed in <sha>"')]   # prose quoting the phrase
+        check(f"{rel}: every reply template starts with <mention>"
+              f" ({slots} slots, bare: {bare})", slots >= floor and not bare)
 
     print()
     if FAILS:

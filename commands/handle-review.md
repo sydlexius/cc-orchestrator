@@ -697,12 +697,20 @@ the SKILL.md MERGE-READY precondition checks. Never present it as having gated t
 
 ## Step 6 -- Compose replies
 
-For each open comment, draft a reply:
+For each open comment, draft a reply.
+
+**CodeRabbit findings: start the reply with `@coderabbitai`.** Every template below starts with
+`<mention>`: replace it with `@coderabbitai ` (with the space) for a CodeRabbit finding, for example
+`@coderabbitai Fixed in <sha>. <what changed>.`, and delete it for anyone else, because a reply to
+any other reviewer never mentions CodeRabbit. Without the mention CodeRabbit can confirm the fix and
+still leave the thread open. Follow it directly with the template text, never with a command word
+such as `review`, which could start a review. One form has no `<mention>`: `reply-comment.sh
+--review` adds the mention itself and refuses a body that has one.
 
 **bug / spec-drift / test-gap (fixed):**
 
 ```text
-Fixed in <sha>. <one-sentence description of what changed>.
+<mention>Fixed in <sha>. <one-sentence description of what changed>.
 ```
 
 Get the sha after the fixes are committed (step 7 happens before replies are posted --
@@ -711,20 +719,20 @@ see below).
 **false-positive:**
 
 ```text
-<Explanation of why this is correct. Reference the specific CLAUDE.md pattern or
+<mention><Explanation of why this is correct. Reference the specific CLAUDE.md pattern or
 architectural decision if applicable. Keep it brief -- one or two sentences.>
 ```
 
 **already-fixed:**
 
 ```text
-Fixed in <earlier-sha>.
+<mention>Fixed in <earlier-sha>.
 ```
 
 **wont-fix:**
 
 ```text
-Acknowledged. This is out of scope for this PR -- tracking separately as #<issue> or
+<mention>Acknowledged. This is out of scope for this PR -- tracking separately as #<issue> or
 leaving for a follow-up.
 ```
 
@@ -836,14 +844,14 @@ review with no trigger, i.e. it auto-dismisses + re-triggers on every push): use
 REPLY-FIRST order instead -- commit -> pass -> reply -> push -> guard-slice -> resolve (Step 8.5). The org default is
 auto-review OFF, so push-first is the standing case; see Step 8.5 for the full rule.
 
-Now substitute the real SHA into all "Fixed in <sha>" reply drafts from step 6.
+Now substitute the real SHA into all "Fixed in <sha>" reply drafts from step 6, and fill in or delete every `<mention>`.
 
 ### Inline comments -- threaded replies
 
 Post threaded replies for **inline** comments only (do not wait between them):
 
 ```bash
-bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<reply text>'
+bash HELPER_DIR/reply-comment.sh "$pr_number" "$comment_id" '<mention><reply text>'
 ```
 
 Run one call per inline comment. Log each one as it completes.
@@ -862,7 +870,7 @@ fix touched (or a nearby in-diff line) using the 4th form of the helper:
 ```bash
 bash HELPER_DIR/reply-comment.sh "$pr_number" \
   --file path/to/file.go --line 663 \
-  "Fixed in <sha>. <one-line rationale>."
+  "<mention>Fixed in <sha>. <one-line rationale>."
 ```
 
 The helper auto-resolves PR HEAD, defaults `--side RIGHT`, and errors cleanly
@@ -879,7 +887,7 @@ already-fixed pointer to an earlier SHA).
   ```bash
   bash HELPER_DIR/reply-comment.sh "$pr_number" \
     --file internal/foo/bar.go --line 42 \
-    "Fixed in <sha>. <one-line>."
+    "<mention>Fixed in <sha>. <one-line>."
   ```
 
 - **false-positive**: anchor to the referenced line (or nearest in-diff line
@@ -888,7 +896,7 @@ already-fixed pointer to an earlier SHA).
   ```bash
   bash HELPER_DIR/reply-comment.sh "$pr_number" \
     --file internal/foo/bar.go --line 42 \
-    "<evidence-based rebuttal, one or two sentences>."
+    "<mention><evidence-based rebuttal, one or two sentences>."
   ```
 
 - **already-fixed**: anchor to the line carrying the fix, citing the
@@ -897,7 +905,7 @@ already-fixed pointer to an earlier SHA).
   ```bash
   bash HELPER_DIR/reply-comment.sh "$pr_number" \
     --file internal/foo/bar.go --line 42 \
-    "Fixed in <earlier-sha>."
+    "<mention>Fixed in <earlier-sha>."
   ```
 
 - **wont-fix**: anchor to the referenced line with the tracking issue:
@@ -905,7 +913,7 @@ already-fixed pointer to an earlier SHA).
   ```bash
   bash HELPER_DIR/reply-comment.sh "$pr_number" \
     --file internal/foo/bar.go --line 42 \
-    "Tracking in #<issue>. <one-line justification>."
+    "<mention>Tracking in #<issue>. <one-line justification>."
   ```
 
 **Skip the inline reply entirely when all review body findings are
