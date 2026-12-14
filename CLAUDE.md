@@ -1101,8 +1101,8 @@ drives `/plugin marketplace` update-detection, so they must never diverge. The C
      allow-list. No tasked hostile review -> no issue, no drain.
   2. THEN FILE THE ISSUE (only after step 1). A verified entry becomes a normal issue (template + agent
      hints, per the SKILL.md DRAIN PROCEDURE - supersedes closed #19's atomic-CR-steering mandate; never post
-     an `@coderabbitai` steer on the resulting Coding Plan, per the user-global NEVER STEER A CR
-     CODING PLAN rule, which has no carve-out); an unreproducible claim is still filed,
+     an `@coderabbitai` steer on the resulting Coding Plan, per the SKILL.md CR ISSUE PLANS ARE
+     INPUT bullet, with no exception); an unreproducible claim is still filed,
      framed as a KNOWLEDGE-GAP issue (never lose the signal); an entry the hostile review KILLS is drained
      via `drain <entry> --killed --verdict "KILLED: <reason>"` (the `--killed` flag makes `--issue`
      OPTIONAL - without it `drain` requires a numeric `--issue N` and rejects the killed form), so the

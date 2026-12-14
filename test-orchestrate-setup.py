@@ -649,6 +649,8 @@ def _run_checks():
               "<SPACING_MIN>" not in brief_body)
         check("brief body contains slug not raw path",
               "testowner/testrepo" in brief_body and repo not in brief_body)
+        check("brief spacing defaults to 0 (opening a PR uses no CodeRabbit budget)",
+              "Pacing: 0 minutes" in brief_body)
 
         # P3-A: two parallel teams must NOT clobber each other (disjoint per-team dirs).
         rc, out = run(["up", "--team", "beta", "--repo", repo], env_overrides=upov)
