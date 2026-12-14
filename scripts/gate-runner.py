@@ -132,10 +132,11 @@ def _git_env_scrubbed():
         names = set()
         try:
             out = subprocess.run(["git", "rev-parse", "--local-env-vars"],
-                                 capture_output=True, text=True, check=False)
+                                 capture_output=True, text=True, check=False,
+                                 timeout=GIT_TIMEOUT_S)
             if out.returncode == 0:
                 names = {n.strip() for n in out.stdout.splitlines() if n.strip()}
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
         _SCRUB_NAMES = names or False       # False: fall back to every GIT_*
     if _SCRUB_NAMES is False:
@@ -177,12 +178,13 @@ def find_repo_root():
 
 def _view(env, root):
     """(toplevel, absolute git dir, index path) of root under env, each a realpath; or
-    None when git fails there."""
+    None when git fails there. A timeout raises: it must not read as "no view"."""
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir",
              "--git-path", "index"],
-            cwd=root, env=env, capture_output=True, text=True, check=False)
+            cwd=root, env=env, capture_output=True, text=True, check=False,
+            timeout=GIT_TIMEOUT_S)
     except OSError:
         return None
     lines = out.stdout.splitlines()
@@ -196,7 +198,10 @@ def _git_env_mismatch(root):
     repository-local variables, else "". No competing view (the scrubbed run fails, e.g. a
     bare repo plus GIT_WORK_TREE) is not a mismatch. An unreadable or unparseable caller
     view (a git failure, a path with a newline) IS one: fail closed, never pass on doubt."""
-    mine, clean = _view(None, root), _view(_git_env_scrubbed(), root)
+    try:
+        mine, clean = _view(None, root), _view(_git_env_scrubbed(), root)
+    except subprocess.TimeoutExpired:
+        return "git-env-mismatch: git timed out describing the root"
     if clean is None:
         return ""
     if mine is None:

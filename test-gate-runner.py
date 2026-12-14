@@ -2545,6 +2545,27 @@ def test_only_if_changed_runs_on_doubt():
             os.environ["PATH"] = path
         check("only_if_changed: a git command that hangs is doubt, not a wait",
               why == "git diff failed" and time.time() - t0 < 15)
+        # Each probe behind _git_env_mismatch, which also guards receipts and memos.
+        hang = 'case " $* " in *" %s "*) %s exec sleep 20;; esac'
+        for label, flag, when, want in (
+                ("the caller's view", "--absolute-git-dir", "", "git-env-mismatch: git timed out"),
+                ("only the view without GIT_* variables", "--absolute-git-dir",
+                 '[ -n "$GIT_DIR" ] ||', "git-env-mismatch: git timed out"),
+                ("the list of git's variables", "--local-env-vars", "", "")):
+            mod = _load_runner(); mod.GIT_TIMEOUT_S = 0.5
+            with tempfile.TemporaryDirectory() as shim:
+                os.environ["PATH"] = _git_shim(os.path.join(os.path.realpath(shim), "bin"),
+                                               hang % (flag, when)) + ":" + path
+                os.environ["GIT_DIR"] = os.path.join(os.path.realpath(root), ".git")
+                t0 = time.time()
+                try:
+                    why = mod._git_env_mismatch(os.path.realpath(root))
+                finally:
+                    os.environ["PATH"] = path
+                    del os.environ["GIT_DIR"]
+            check(f"git environment check: {label} hangs -> bounded, and never read as a match "
+                  "when a view is missing", time.time() - t0 < 10
+                  and (why.startswith(want) if want else why == ""))
 
 
 def test_only_if_changed_malformed():
