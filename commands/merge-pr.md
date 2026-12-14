@@ -1,10 +1,12 @@
 ---
 description: "Merge a PR with CodeRabbit status check, squash, and post-merge cleanup"
 argument-hint: "<PR-number> (e.g. 738)"
-allowed-tools: ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Agent", "Skill"]
+allowed-tools: ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Agent", "Skill", "mcp__gortex__explore", "mcp__gortex__search", "mcp__gortex__read", "mcp__gortex__relations", "mcp__gortex__trace", "mcp__gortex__analyze", "mcp__gortex__recall", "mcp__gortex__capabilities", "mcp__gortex__workspace", "mcp__gortex__change"]
 ---
 
 # Merge PR
+
+CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools (`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall back to native tools if Gortex is unavailable and say so. Never start, track, or reconfigure the Gortex daemon.
 
 Safe merge workflow: verify CodeRabbit status, check CI, squash-merge, and clean up.
 

@@ -50,3 +50,8 @@ Background-watch each open PR, yield, triage on event, update files, send ONE co
 
 ## Context discipline
 DELEGATE-OR-SUMMARIZE (see SKILL.md): the heavy reading lives in your <OUTDIR> files, not your window. Keep large diff/log reads out of your window by writing them to <OUTDIR> files and reading back only the excerpt you need - NOT by spawning a subagent (do not spawn one: a spawned subagent carries its own, usually unrestricted, tool list, and your deployed role definition withholds `Agent` for that reason) - keep your window for the per-PR verdict, and lean on the durable <OUTDIR> drafts so a fresh respawn loses nothing.
+
+## Code inspection: GORTEX FIRST (#585)
+- For INDEXED SOURCE (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) BEFORE `Read`/`Grep`/`Glob`/ad-hoc Bash exploration. Use `Read` for logs, non-indexed files (charters, markdown, TOML, JSON, generated output, anything Gortex cannot serve), and anything Gortex returns empty for.
+- GRACEFUL ABSENCE: if Gortex is unavailable (repo not tracked, daemon down, tool absent or erroring), fall back to native tools, say so in your report (name the step that needed the graph), and NEVER stop to ask. NEVER start, track, or reconfigure the Gortex daemon.
+- Confirm a finding is real with `mcp__gortex__read` / `relations` on the cited symbol before classifying REAL vs FALSE-POSITIVE.

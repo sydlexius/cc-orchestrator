@@ -1,10 +1,12 @@
 ---
 description: "Triage open bot PR review comments, fix everything in one pass, reply in batch, push once"
 argument-hint: "[PR number -- defaults to current branch's PR]"
-allowed-tools: ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Agent", "Task"]
+allowed-tools: ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Agent", "Task", "mcp__gortex__explore", "mcp__gortex__search", "mcp__gortex__read", "mcp__gortex__relations", "mcp__gortex__trace", "mcp__gortex__analyze", "mcp__gortex__recall", "mcp__gortex__capabilities", "mcp__gortex__workspace", "mcp__gortex__change"]
 ---
 
 # Handle PR Review
+
+CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools (`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall back to native tools if Gortex is unavailable and say so. Never start, track, or reconfigure the Gortex daemon.
 
 Resolve all open bot review comments in a single pass. The invariant: **one push,
 after all fixes are complete**. Never push per-comment.

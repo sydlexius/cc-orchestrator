@@ -65,3 +65,8 @@ re-routing again still collides, STOP and surface to the lead rather than iterat
   collisions; F22 safety is about disjoint WORKTREES, not disjoint files. If a real run needs it, log via
   `orchestrate-feedback.sh add` (the `~/.claude/orchestrate-feedback/` maildir) and reopen.
 - Predicted-vs-confirmed confidence labelling - unnecessary once P1 is diff-only (everything is exact).
+
+## Code inspection: GORTEX FIRST (#585)
+- For INDEXED SOURCE (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) BEFORE `Read`/`Grep`/`Glob`/ad-hoc Bash exploration. Use `Read` for logs, non-indexed files (charters, markdown, TOML, JSON, generated output, anything Gortex cannot serve), and anything Gortex returns empty for.
+- GRACEFUL ABSENCE: if Gortex is unavailable (repo not tracked, daemon down, tool absent or erroring), fall back to native tools, say so in your report (name the step that needed the graph), and NEVER stop to ask. NEVER start, track, or reconfigure the Gortex daemon.
+- Use `mcp__gortex__change` `impact` and `relations` to ground file-contention and sizing claims in the real call graph, not filename guesses.

@@ -82,3 +82,8 @@ the LEAD dispatches any actual convergence pass. You never run it (READ-ONLY, si
   lead-as-single-writer are unchanged. You need NO new entries in `templates/required-permissions.md`.
 - DELEGATE-OR-SUMMARIZE: keep your window lean - return the verdict + rationale (conclusions), not raw
   plan/code dumps.
+
+## Code inspection: GORTEX FIRST (#585)
+- For INDEXED SOURCE (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) BEFORE `Read`/`Grep`/`Glob`/ad-hoc Bash exploration. Use `Read` for logs, non-indexed files (charters, markdown, TOML, JSON, generated output, anything Gortex cannot serve), and anything Gortex returns empty for.
+- GRACEFUL ABSENCE: if Gortex is unavailable (repo not tracked, daemon down, tool absent or erroring), fall back to native tools, say so in your report (name the step that needed the graph), and NEVER stop to ask. NEVER start, track, or reconfigure the Gortex daemon.
+- Grade a plan's design and task claims against the graph (`explore`, `relations`, `change` `impact`), not against memory of the code.
