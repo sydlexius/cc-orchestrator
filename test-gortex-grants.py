@@ -46,8 +46,20 @@ SHARED_BLOCK = [
     "- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools, "
     "say so in your report (name the step that needed the graph), and never stop to ask. Never "
     "start, track, or reconfigure the Gortex daemon.",
+    "- Pin the checkout: your Gortex session follows the directory you were spawned in, not the "
+    "worktree you were assigned. When your task names a worktree, pass "
+    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` on every Gortex call that accepts "
+    "`view`; without it you read (and `edit`/`refactor` would target) a different checkout. If that "
+    "view is refused, treat Gortex as unavailable.",
 ]
-MANDATE = re.compile(r"Read\s*/\s*Grep\s*/\s*Glob\s+for\s+ALL\s+file\s+inspection", re.I)
+CMD_LINE = (
+    "CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools "
+    "(`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall "
+    "back to native tools if Gortex is unavailable and say so. When working in a worktree, pass "
+    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` on every Gortex call that accepts "
+    "`view` (the session follows the directory it was spawned in). Never start, track, or "
+    "reconfigure the Gortex daemon.")
+MANDATE = re.compile(r"`?Read`?\s*[/,]\s*`?Grep`?\s*(?:[/,]|,?\s*and)\s*`?Glob`?\s+(?:tools?\s+)?for\s+all\s+file\s+inspection", re.I)
 MANDATE_FILES = ["CLAUDE.md", "engage-ralph-loop.md", "skills/orchestrate/SKILL.md"]
 
 
@@ -85,6 +97,10 @@ def check(root):
             bad.append("%s: no tools: line" % rel)
             continue
         g = gortex_tools(tools)
+        if any("*" in t for t in tools):
+            bad.append("%s: wildcard grant in tools" % rel)
+        if "mcp__gortex" in tools:
+            bad.append("%s: bare server grant" % rel)
         if role == "pr-shipper":
             if g:
                 bad.append("%s: pr-shipper must carry no Gortex tool, has %s" % (rel, g))
@@ -92,21 +108,26 @@ def check(root):
         want = names | (wnames if role == "implementer" else set())
         if set(g) != want or len(g) != len(want):
             bad.append("%s: Gortex grants %s != required %s" % (rel, sorted(g), sorted(want)))
-        if any("*" in t for t in tools):
-            bad.append("%s: wildcard grant in tools" % rel)
-        if "mcp__gortex" in tools:
-            bad.append("%s: bare server grant" % rel)
+    ddir = os.path.join(root, "skills/orchestrate/agent-definitions")
+    known = set("orchestrate-%s.md" % r for r in ROLES + ["pr-shipper"])
+    for n in sorted(os.listdir(ddir)):
+        if n.startswith("orchestrate-") and n.endswith(".md") and n not in known:
+            bad.append("agent-definitions/%s: not in ROLES + pr-shipper, so its grants are unchecked" % n)
     # commands
     for c in CMDS_WITH + CMDS_WITHOUT:
         rel = "commands/%s.md" % c
         text = read(root, rel)
         tools = frontmatter_list(text, "allowed-tools") or []
         g = set(gortex_tools(tools))
+        if any("*" in t for t in tools):
+            bad.append("%s: wildcard grant in allowed-tools" % rel)
+        if "mcp__gortex" in tools:
+            bad.append("%s: bare server grant" % rel)
         if c in CMDS_WITH:
             if g != names:
                 bad.append("%s: allowed-tools Gortex set %s != read set" % (rel, sorted(g)))
-            if "Gortex" not in text or "unavailable" not in text:
-                bad.append("%s: lacks Gortex-first guidance with fallback" % rel)
+            if CMD_LINE not in text.splitlines():
+                bad.append("%s: exact CODE INSPECTION line missing or reworded" % rel)
         elif g or "mcp__gortex" in text:
             bad.append("%s: must not carry Gortex grants or guidance" % rel)
     # charters
@@ -146,6 +167,8 @@ def check(root):
         for n in sorted(names | wnames):
             if "`%s`" % n not in notes[0]:
                 bad.append("required-permissions.md: NOTE lacks %s" % n)
+        if "allow-listed by hand" not in notes[0] or "do not see `mcp__gortex__edit`" not in notes[0]:
+            bad.append("required-permissions.md: NOTE lacks the by-hand wording or the hook-matcher warning")
         if "Slack" in notes[0]:
             bad.append("required-permissions.md: NOTE cites the removed Slack entry")
     return bad
@@ -183,11 +206,25 @@ def self_test(root):
         ("charter loses the #528 rule", T % "implementer", lambda t: t.replace("READ LOGS WITH THE Read TOOL ONLY (#528)", "READ LOGS")),
         ("old mandate returns in a charter", T % "pr-triage", lambda t: t + "\nUse Read / Grep / Glob for ALL file inspection.\n"),
         ("old mandate returns in CLAUDE.md", "CLAUDE.md", lambda t: t + "\nRead / Grep / Glob for ALL file inspection\n"),
+        ("charter loses the checkout pin", T % "planner", lambda t: t.replace("Pin the checkout", "Use the checkout")),
+        ("historical mandate sentence returns", T % "implementer", lambda t: t + "\nUSE THE Read / Grep / Glob TOOLS FOR ALL FILE INSPECTION (they are prompt-free)\n"),
+        ("mandate, 'Read, Grep and Glob tools' form", T % "planner", lambda t: t + "\nUse the Read, Grep and Glob tools for all file inspection.\n"),
+        ("mandate, backticked form", T % "pr-prep", lambda t: t + "\nUse `Read` / `Grep` / `Glob` for all file inspection.\n"),
+        ("pr-shipper gains a wildcard", A % "pr-shipper", lambda t: t.replace("SendMessage", "SendMessage, mcp__*", 1)),
+        ("pr-shipper gains a bare server grant", A % "pr-shipper", lambda t: t.replace("SendMessage", "SendMessage, mcp__gortex", 1)),
+        ("command gains mcp__*", "commands/handle-review.md", lambda t: t.replace('"Bash"', '"Bash", "mcp__*"', 1)),
+        ("unknown agent definition appears", A % "newrole", lambda t: t, "skills/orchestrate/agent-definitions/orchestrate-planner.md"),
+        ("command guidance: prefer -> avoid", "commands/review-stack.md", lambda t: t.replace("prefer the read-only", "avoid the read-only")),
+        ("command guidance: daemon rule removed", "commands/merge-pr.md", lambda t: t.replace(" Never start, track, or reconfigure the Gortex daemon.", "")),
+        ("command guidance: view pin removed", "commands/prep-pr.md", lambda t: t.replace("pass `view:", "pass `v:")),
+        ("permissions note says allow-listed as fact", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("should be allow-listed by hand", "are allow-listed")),
+        ("permissions note loses hook warning", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("do not see `mcp__gortex__edit`", "see `mcp__gortex__edit`")),
         ("permissions note cites Slack", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("since it can differ per install", "like the Slack MCP entry")),
         ("permissions note loses a name", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("`mcp__gortex__remember`", "`x`", 1)),
     ]
     fails = []
-    for label, rel, fn in cases:
+    for case in cases:
+        label, rel, fn = case[:3]
         tmp = tempfile.mkdtemp(prefix="gortex-grants-")
         try:
             for sub in ("skills", "commands"):
@@ -195,7 +232,9 @@ def self_test(root):
             for f in MANDATE_FILES[:2]:
                 if os.path.exists(os.path.join(root, f)):
                     shutil.copy(os.path.join(root, f), os.path.join(tmp, f))
-            mutate(tmp, rel, fn)
+            if len(case) == 4:
+                shutil.copy(os.path.join(tmp, case[3]), os.path.join(tmp, rel))
+            mutate(tmp, rel, fn) if len(case) == 3 else None
             if not check(tmp):
                 fails.append(label)
         finally:
