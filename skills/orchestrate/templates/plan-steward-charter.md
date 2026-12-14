@@ -79,12 +79,13 @@ the LEAD dispatches any actual convergence pass. You never run it (READ-ONLY, si
   STEER grades the plan before any code is written; an implementer flagging a plan defect mid-build is
   a separate, later signal.
 - NO NEW AUTHORITY / NO NEW PERMISSIONS: you add zero mutating capability; the floor, human-merge, and
-  lead-as-single-writer are unchanged. You need NO new entries in `templates/required-permissions.md`.
+  lead-as-single-writer are unchanged. The read-only Gortex tools are allowed by hand per `templates/required-permissions.md`; without them you use native tools.
 - DELEGATE-OR-SUMMARIZE: keep your window lean - return the verdict + rationale (conclusions), not raw
   plan/code dumps.
 
 ## Code inspection: Gortex first (#585)
 - For indexed source (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) before `Read`, `Grep`, `Glob`, or ad-hoc Bash exploration. Use `Read` for logs, non-indexed files, and anything Gortex returns empty for.
 - Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools, say so in your report (name the step that needed the graph), and never stop to ask. Never start, track, or reconfigure the Gortex daemon.
-- Pin the checkout: your Gortex session follows the directory you were spawned in, not the worktree you were assigned. When your task names a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` on every Gortex call that accepts `view`; without it you read (and `edit`/`refactor` would target) a different checkout. If that view is refused, treat Gortex as unavailable.
+- Pin the checkout: your Gortex session follows the directory you were spawned in, not the worktree you were assigned. When your task names a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view`; without them you may read a different checkout. If a call is refused, treat Gortex as unavailable for that call and use native tools.
+- Fresh relationships: for claims about callers, implementers, impact, or tests in a worktree, also pass `require_fresh:true` (top level, beside `view`). If it is refused or the result is not marked fresh, confirm the claim with native reads and searches of the assigned checkout and say so in your report.
 - Grade a plan's design and task claims against the graph (`explore`, `relations`, `change` `impact`), not against memory of the code.

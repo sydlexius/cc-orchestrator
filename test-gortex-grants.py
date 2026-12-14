@@ -22,6 +22,7 @@ Usage: python3 test-gortex-grants.py [repo-root]
 Stdlib only, no network, read-only on the repo. The self-test mutates a COPY in a temp dir to
 prove each check can fail. Exit 0 clean / 1 violation or self-test failure / 2 cannot check.
 """
+import json
 import os
 import re
 import shutil
@@ -30,7 +31,8 @@ import tempfile
 
 READ = ["explore", "search", "read", "relations", "trace", "analyze", "recall",
         "capabilities", "workspace", "change"]
-WRITE = ["edit", "refactor", "remember"]
+WRITE = ["remember"]
+WITHHELD = ["edit", "refactor"]  # #595: hooks do not read Gortex edit paths, so no role gets them
 PREFIX = "mcp__gortex__"
 ROLES = ["adversarial-review", "planner", "plan-steward", "pr-triage", "pr-prep",
          "adversarial-prep", "implementer"]
@@ -48,17 +50,23 @@ SHARED_BLOCK = [
     "start, track, or reconfigure the Gortex daemon.",
     "- Pin the checkout: your Gortex session follows the directory you were spawned in, not the "
     "worktree you were assigned. When your task names a worktree, pass "
-    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` on every Gortex call that accepts "
-    "`view`; without it you read (and `edit`/`refactor` would target) a different checkout. If that "
-    "view is refused, treat Gortex as unavailable.",
+    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` and, beside it (not inside it), "
+    "`require_exact:true` on every Gortex call that accepts `view`; without them you may read a "
+    "different checkout. If a call is refused, treat Gortex as unavailable for that call and use "
+    "native tools.",
+    "- Fresh relationships: for claims about callers, implementers, impact, or tests in a worktree, "
+    "also pass `require_fresh:true` (top level, beside `view`). If it is refused or the result is "
+    "not marked fresh, confirm the claim with native reads and searches of the assigned checkout "
+    "and say so in your report.",
 ]
 CMD_LINE = (
     "CODE INSPECTION (#585): for indexed source prefer the read-only Gortex graph tools "
     "(`mcp__gortex__explore`/`search`/`read`/`relations`/`trace`/`change`) over Read/Grep/Glob; fall "
     "back to native tools if Gortex is unavailable and say so. When working in a worktree, pass "
-    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` on every Gortex call that accepts "
-    "`view` (the session follows the directory it was spawned in). Never start, track, or "
-    "reconfigure the Gortex daemon.")
+    "`view:{kind:\"worktree\",path:\"<absolute worktree path>\"}` and, beside it (not inside it), "
+    "`require_exact:true` on every Gortex call that accepts `view` (the session follows the "
+    "directory it was spawned in); if a call is refused, use native tools for it. Never start, "
+    "track, or reconfigure the Gortex daemon.")
 MANDATE = re.compile(r"`?Read`?\s*[/,]\s*`?Grep`?\s*(?:[/,]|,?\s*and)\s*`?Glob`?\s+(?:tools?\s+)?for\s+all\s+file\s+inspection", re.I)
 MANDATE_FILES = ["CLAUDE.md", "engage-ralph-loop.md", "skills/orchestrate/SKILL.md"]
 
@@ -68,17 +76,31 @@ def read(root, rel):
         return fh.read()
 
 
-def frontmatter_list(text, key):
+class ParseError(Exception):
+    pass
+
+
+def frontmatter_list(text, key, as_json):
+    """Return the list under `key` in the front matter. Raises ParseError when the line is missing
+    or unreadable. as_json: a one-line JSON array (commands); else comma-separated (agents)."""
     m = re.match(r"---\n(.*?)\n---", text, re.S)
     if not m:
-        return None
+        raise ParseError("no front matter")
     for line in m.group(1).splitlines():
         if line.startswith(key + ":"):
             raw = line[len(key) + 1:].strip()
-            if raw.startswith("["):
-                return re.findall(r'"([^"]+)"', raw)
+            if as_json:
+                try:
+                    val = json.loads(raw)
+                except ValueError as e:
+                    raise ParseError("%s is not a one-line JSON array: %s" % (key, e))
+                if not isinstance(val, list) or not all(isinstance(t, str) for t in val):
+                    raise ParseError("%s is not a list of strings" % key)
+                return val
+            if raw.startswith("[") or "\"" in raw or "'" in raw:
+                raise ParseError("%s must be a bare comma-separated list" % key)
             return [t.strip() for t in raw.split(",") if t.strip()]
-    return None
+    raise ParseError("no %s: line" % key)
 
 
 def gortex_tools(tools):
@@ -92,10 +114,13 @@ def check(root):
     # agent definitions
     for role in ROLES + ["pr-shipper"]:
         rel = "skills/orchestrate/agent-definitions/orchestrate-%s.md" % role
-        tools = frontmatter_list(read(root, rel), "tools")
-        if tools is None:
-            bad.append("%s: no tools: line" % rel)
+        try:
+            tools = frontmatter_list(read(root, rel), "tools", False)
+        except ParseError as e:
+            bad.append("%s: %s" % (rel, e))
             continue
+        if any(t.endswith(("__edit", "__refactor")) and "gortex" in t for t in tools):
+            bad.append("%s: grants a withheld Gortex edit tool (#595)" % rel)
         g = gortex_tools(tools)
         if any("*" in t for t in tools):
             bad.append("%s: wildcard grant in tools" % rel)
@@ -117,7 +142,13 @@ def check(root):
     for c in CMDS_WITH + CMDS_WITHOUT:
         rel = "commands/%s.md" % c
         text = read(root, rel)
-        tools = frontmatter_list(text, "allowed-tools") or []
+        try:
+            tools = frontmatter_list(text, "allowed-tools", True)
+        except ParseError as e:
+            bad.append("%s: %s" % (rel, e))
+            continue
+        if any(t.endswith(("__edit", "__refactor")) and "gortex" in t for t in tools):
+            bad.append("%s: grants a withheld Gortex edit tool (#595)" % rel)
         g = set(gortex_tools(tools))
         if any("*" in t for t in tools):
             bad.append("%s: wildcard grant in allowed-tools" % rel)
@@ -142,7 +173,7 @@ def check(root):
             if blk not in text.splitlines():
                 bad.append("%s: shared Gortex block line missing or reworded: %.50s" % (rel, blk))
     imp = read(root, "skills/orchestrate/templates/implementer-charter.md")
-    for tok in ['operation:"impact"', "mcp__gortex__edit", "mcp__gortex__refactor", "`detect`",
+    for tok in ['operation:"impact"', "native `Edit`/`Write`", "`detect`",
                 "`tests`", "`guards`", "`contract`", "mcp__gortex__remember"]:
         if tok not in imp:
             bad.append("implementer-charter.md: loop token missing: %s" % tok)
@@ -167,8 +198,10 @@ def check(root):
         for n in sorted(names | wnames):
             if "`%s`" % n not in notes[0]:
                 bad.append("required-permissions.md: NOTE lacks %s" % n)
-        if "allow-listed by hand" not in notes[0] or "do not see `mcp__gortex__edit`" not in notes[0]:
-            bad.append("required-permissions.md: NOTE lacks the by-hand wording or the hook-matcher warning")
+        if "allow-listed by hand" not in notes[0]:
+            bad.append("required-permissions.md: NOTE lacks the by-hand wording")
+        if "withheld" not in notes[0] or "#595" not in notes[0] or "Allow `mcp__gortex__edit`" in notes[0]:
+            bad.append("required-permissions.md: NOTE must say edit/refactor are withheld until #595")
         if "Slack" in notes[0]:
             bad.append("required-permissions.md: NOTE cites the removed Slack entry")
     return bad
@@ -193,7 +226,20 @@ def self_test(root):
         ("pr-shipper gains a grant", A % "pr-shipper", lambda t: t.replace("SendMessage", "SendMessage, mcp__gortex__read", 1)),
         ("read-only role gains edit", A % "pr-triage", lambda t: t.replace("mcp__gortex__change", "mcp__gortex__change, mcp__gortex__edit", 1)),
         ("read-only role gains remember", A % "adversarial-review", lambda t: re.sub(r"(mcp__gortex__change)", r"\1, mcp__gortex__remember", t, count=1)),
-        ("implementer loses refactor", A % "implementer", lambda t: t.replace(", mcp__gortex__refactor", "", 1)),
+        ("implementer loses remember", A % "implementer", lambda t: t.replace(", mcp__gortex__remember", "", 1)),
+        ("implementer gains edit", A % "implementer", lambda t: t.replace("mcp__gortex__remember", "mcp__gortex__remember, mcp__gortex__edit", 1)),
+        ("implementer gains refactor", A % "implementer", lambda t: t.replace("mcp__gortex__remember", "mcp__gortex__remember, mcp__gortex__refactor", 1)),
+        ("command gains edit", "commands/prep-pr.md", lambda t: t.replace('"mcp__gortex__change"', '"mcp__gortex__change", "mcp__gortex__edit"', 1)),
+        ("command gains refactor", "commands/merge-pr.md", lambda t: t.replace('"mcp__gortex__change"', '"mcp__gortex__change", "mcp__gortex__refactor"', 1)),
+        ("command single-quoted grant", "commands/handle-review.md", lambda t: t.replace('"Bash",', "'mcp__gortex__edit', \"Bash\",", 1)),
+        ("command unquoted grant", "commands/handle-review.md", lambda t: t.replace('"Bash",', 'mcp__gortex__edit, "Bash",', 1)),
+        ("command list spread over lines", "commands/review-stack.md", lambda t: t.replace('"Bash", ', '"Bash",\n  ', 1)),
+        ("command list unclosed", "commands/autofix-pr.md", lambda t: t.replace('"Grep"]', '"Grep"', 1)),
+        ("command loses allowed-tools line", "commands/post-merge-cleanup.md", lambda t: t.replace("allowed-tools:", "x-tools:", 1)),
+        ("charter loses require_exact", T % "pr-triage", lambda t: t.replace("`require_exact:true`", "`x`")),
+        ("charter loses require_fresh", T % "plan-steward", lambda t: t.replace("`require_fresh:true`", "`x`")),
+        ("command loses require_exact", "commands/merge-pr.md", lambda t: t.replace("`require_exact:true`", "`x`")),
+        ("permissions note allows edit", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("Do not allow them.", "Allow `mcp__gortex__edit`.")),
         ("command loses a grant", "commands/merge-pr.md", lambda t: t.replace(', "mcp__gortex__trace"', "", 1)),
         ("command loses guidance", "commands/prep-pr.md", lambda t: t.replace("Gortex", "Graph")),
         ("autofix-pr gains a grant", "commands/autofix-pr.md", lambda t: t.replace('"Bash"', '"Bash", "mcp__gortex__read"', 1)),
@@ -218,7 +264,7 @@ def self_test(root):
         ("command guidance: daemon rule removed", "commands/merge-pr.md", lambda t: t.replace(" Never start, track, or reconfigure the Gortex daemon.", "")),
         ("command guidance: view pin removed", "commands/prep-pr.md", lambda t: t.replace("pass `view:", "pass `v:")),
         ("permissions note says allow-listed as fact", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("should be allow-listed by hand", "are allow-listed")),
-        ("permissions note loses hook warning", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("do not see `mcp__gortex__edit`", "see `mcp__gortex__edit`")),
+        ("permissions note loses the withheld wording", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("are withheld from every role until #595", "are fine")),
         ("permissions note cites Slack", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("since it can differ per install", "like the Slack MCP entry")),
         ("permissions note loses a name", "skills/orchestrate/templates/required-permissions.md", lambda t: t.replace("`mcp__gortex__remember`", "`x`", 1)),
     ]
