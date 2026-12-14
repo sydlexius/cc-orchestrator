@@ -2240,44 +2240,6 @@ def _narrow_allow_list(allow):
     return out, changed
 
 
-# Well-formed Slack channel-id format: a leading uppercase letter + 5+ uppercase
-# alphanumeric chars (min 6 total). The leading-letter requirement excludes
-# all-digit strings while covering all known prefixes (C, G, D, W). See
-# skills/orchestrate/design/DESIGN-maintainer-channel.md (doctor check, F3-B-4).
-SLACK_CHANNEL_RE = re.compile(r"[A-Z][A-Z0-9]{5,}")
-
-
-def check_slack_channel():
-    """Doctor check (WARN-level, optional): the maintainer Slack channel is
-    optional and FORMAT-only. The stdlib doctor subprocess cannot reach MCP
-    tools, so reachability is OUT of scope (validated at runtime by the lead's
-    first slack_send_message; degrades per D4). This NEVER returns FAIL - the
-    channel is optional and must not block doctor/up. See
-    skills/orchestrate/design/DESIGN-maintainer-channel.md (check_slack_channel, F1-3 / F2-C-3)."""
-    channel = os.environ.get("ORCHESTRATE_SLACK_CHANNEL", "")
-    if not channel:
-        return _emit(WARN, "ORCHESTRATE_SLACK_CHANNEL not set (channel optional; terminal-only mode)")
-    if not SLACK_CHANNEL_RE.fullmatch(channel):
-        return _emit(WARN, f"ORCHESTRATE_SLACK_CHANNEL={channel!r} is not a well-formed Slack channel id "
-                           "(expected [A-Z][A-Z0-9]{5,}); terminal-only mode")
-    return _emit(PASS, f"ORCHESTRATE_SLACK_CHANNEL={channel} is a well-formed Slack channel id")
-
-
-def check_slack_bot_user_id():
-    """Doctor check (WARN-level, optional): the Slack SERVICE-IDENTITY bot user_id (#89).
-    When set, the lead's self-echo keys on author==<bot user_id> (F6-C-3, robust) instead
-    of the text sentinel. Optional + FORMAT-only (a Slack user id shares the channel id
-    shape [A-Z][A-Z0-9]{5,}); NEVER FAIL - unset is fine (text-sentinel fallback, F6-C-2).
-    Reachability/identity is validated at runtime by a rendered read-back, not here."""
-    bot = os.environ.get("ORCHESTRATE_SLACK_BOT_USER_ID", "")
-    if not bot:
-        return _emit(WARN, "ORCHESTRATE_SLACK_BOT_USER_ID not set (optional; self-echo uses the text sentinel)")
-    if not SLACK_CHANNEL_RE.fullmatch(bot):
-        return _emit(WARN, f"ORCHESTRATE_SLACK_BOT_USER_ID={bot!r} is not a well-formed Slack user id "
-                           "(expected [A-Z][A-Z0-9]{5,}); self-echo falls back to the text sentinel")
-    return _emit(PASS, f"ORCHESTRATE_SLACK_BOT_USER_ID={bot} is a well-formed Slack user id")
-
-
 def _load_bundled(name):
     """Path-load a bundled script as a throwaway module, to reuse ONE definition instead of
     copying it. Runs no `main()` (the module is not `__main__`), writes NO bytecode beside the
@@ -2471,7 +2433,7 @@ def cmd_doctor(args):
                check_session_init_hook(settings),
                repo_status, check_allowlist(settings),
                check_merge_gate_shadows(), check_toolinput_only_hooks(),
-               check_slack_channel(), check_slack_bot_user_id(), check_gate_pool()]
+               check_gate_pool()]
     hard_fail = any(s == FAIL for s in results)
     print()
     print("doctor: HARD-FAIL (fix the FAIL lines above before `up`)" if hard_fail else "doctor: ok (no hard fail)")
