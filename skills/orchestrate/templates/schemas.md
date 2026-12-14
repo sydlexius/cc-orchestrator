@@ -84,12 +84,12 @@ The implementer never sees it.
 | `schema` | string | const `"finding-reply-slice/v1"` |
 | `replies` | object | `finding_id -> {thread_id, disposition, reply_text}` |
 
-Reply: `thread_id` string; `disposition` `merge-safe\|rebut\|fix`; `reply_text` string.
+Reply: `thread_id` string; `disposition` `merge-safe\|rebut\|fix`; `reply_text` string, posted as written. Start a `reply_text` for a CodeRabbit finding with `@coderabbitai`, never with a command word such as `review` right after the mention; a reply to any other reviewer never carries it.
 
 ```json
 { "schema": "finding-reply-slice/v1",
   "replies": {"F1": {"thread_id": "PRRT_x", "disposition": "fix",
-                     "reply_text": "fixed in abc123"}} }
+                     "reply_text": "@coderabbitai Fixed in abc123."}} }
 ```
 
 ### Finding channel helper (`scripts/finding_channel.py`, #230)

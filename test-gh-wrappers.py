@@ -309,15 +309,30 @@ def main():
 
     # --- every file that tells an agent how to write a reply says to mention CodeRabbit ---
     # PR #594: without the mention CodeRabbit confirmed a fix and still left its thread open.
-    for rel in ("commands/handle-review.md", "commands/review-stack.md",
-                "skills/orchestrate/SKILL.md",
-                "skills/orchestrate/templates/pr-triage-charter.md"):
+    # Each rule is matched from its sentence start, so a "never" in front of it fails too.
+    templates = "coderabbit findings: start the reply with `@coderabbitai`."
+    no_command = "never with a command word such as `review`"
+    ack, others = "adds the mention itself", "any other reviewer never"
+    for rel, needles in (
+            ("commands/handle-review.md", ("**" + templates, no_command, ack, others)),
+            ("commands/review-stack.md", ("**" + templates, no_command, ack, others)),
+            ("skills/orchestrate/SKILL.md",
+             (". start a reply to a coderabbit finding with `@coderabbitai`, then the fix sha or the reason",
+              no_command, ack, others)),
+            ("skills/orchestrate/templates/pr-triage-charter.md",
+             (". start a drafted reply to a coderabbit inline finding with `@coderabbitai`, then the fix sha or the reason",
+              no_command, ". never put a mention in a `--review` ack (the helper adds it) or in a reply to any other reviewer")),
+            ("skills/orchestrate/templates/schemas.md",
+             (". start a `reply_text` for a coderabbit finding with `@coderabbitai`", no_command, others,
+              '"reply_text": "@coderabbitai fixed in abc123."')),
+            ("scripts/reply-comment.sh",
+             ("without --review, start a reply to a coderabbit finding with @coderabbitai, then the fix sha or the reason",
+              'never with a command word such as "review"', others))):
         with open(os.path.join(HERE, rel), encoding="utf-8") as fh:
-            text = " ".join(fh.read().split()).lower()
-        check(f"{rel} says to start a CodeRabbit reply with the mention",
-              "with `@coderabbitai`" in text and "then the fix sha or the reason" in text
-              or "start the reply with `@coderabbitai`" in text
-              and "directly with the fix sha or the reason" in text)
+            text = " ".join(w for w in fh.read().split() if w != "#").lower()
+        missing = [n for n in needles if n not in text]
+        check(f"{rel} carries the CodeRabbit mention rule and its exceptions"
+              + (f" (missing: {missing})" if missing else ""), not missing)
 
     print()
     if FAILS:
