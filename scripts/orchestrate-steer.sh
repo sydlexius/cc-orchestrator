@@ -1083,10 +1083,10 @@ fi
 # foreground). The remedy must therefore be stated as BOTH halves - NAME IT **AND** OMIT THE FLAG:
 #   - "name it" ALONE is causally FALSE: a name does NOT make an agent async, and `name` +
 #     run_in_background:false still blocks the console (this is the named-foreground case above);
-#   - "drop the flag" ALONE is UNSAFE on privileged work: it yields an UNNAMED BACKGROUNDED agent,
-#     which the standing background-agent ban forbids and which STALLS SILENTLY on the first
-#     permission prompt (it cannot answer one). Bare background is for a provably-0%-prompt
-#     read-only pass and nothing else.
+#   - "drop the flag" ALONE is UNSAFE in a mode that can PROMPT: it yields an UNNAMED BACKGROUNDED
+#     agent, which STALLS on the first permission prompt until the maintainer answers it. A NAME does
+#     not prevent that, so the message also says to allow every call first. In auto mode bare
+#     background is fine; this hook does not read the mode, so it states both halves.
 # Earlier drafts of this rule shipped each half alone; both were wrong, in opposite directions.
 #
 # THREE ACCEPTED LIMITATIONS, stated so nobody mistakes this for full enforcement:
@@ -1097,9 +1097,9 @@ fi
 #      a nudge: an UNKEYED session (neither identifier) is still never gated, and this is advisory
 #      either way.
 #  (b) OVER-APPROXIMATES "team is live". The CLAUDE.md override forbids a foreground agent when the
-#      lead has LIVE NAMED TEAMMATES, and re-sanctions the foreground one-shot when SOLO. A marker is
+#      lead has LIVE NAMED TEAMMATES, and allows the foreground one-shot when SOLO in a mode that can prompt. A marker is
 #      the closest proxy the hook can see, but it has a 72h TTL - so a lead who tore the team down and
-#      is working solo in the same tmux pane can still be nagged for the SANCTIONED pattern. The
+#      is working solo in the same tmux pane can still be nagged for that allowed pattern. The
 #      message therefore says so outright, so a correct spawn is not made to feel like a violation.
 #  (c) NESTED SPAWNS. PreToolUse fires for a TEAMMATE's tool calls too, so a teammate spawning its own
 #      foreground Agent also sees this WARN, where "blocks the LEAD console" is imprecise (it blocks
@@ -1112,7 +1112,7 @@ if [ "$tool_name" = "Agent" ] && is_foreground_agent "$fg_agent" && marker_activ
   # solo-in-a-stale-marker-pane exception -- is in the comment block directly above, which is
   # where a reader who needs convincing will look. A nudge states the fix; the file states
   # the case.
-  emit_warn "Foreground Agent blocks the lead console for its whole run: give it a 'name' AND omit run_in_background:false (both halves). Sanctioned if you are solo."
+  emit_warn "Foreground Agent blocks the lead console: give it a 'name' AND omit run_in_background:false (both halves); if the mode can prompt, allow its every call first. Fine if solo in a mode that can prompt."
 fi
 
 # (2)/(3) command rules, marker-independent (#159; advisory only). ONE scan decides both; the

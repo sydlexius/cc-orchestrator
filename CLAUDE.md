@@ -95,8 +95,8 @@ Runtime (`scripts/`; canonical source is this repo):
   Read (#226; stateful per-session state keyed on the stdin `session_id`, marker-independent, advisory
   so the post-compaction re-read exception stays valid);
   (5) a marker-gated FOREGROUND `Agent` spawn (#231) -> give it a `name` AND omit the flag (BOTH halves:
-  a name alone does not make it async; dropping the flag alone leaves it unnamed+backgrounded, which cannot
-  answer a permission prompt), because a foreground agent BLOCKS the lead console for its whole run. Keyed on the EXACT shape: only an
+  a name alone does not make it async; dropping the flag alone leaves it unnamed+backgrounded; in a mode that can
+  prompt, allow its every call first, since even a named one stalls on a prompt), because a foreground agent BLOCKS the lead console for its whole run. Keyed on the EXACT shape: only an
   explicit `run_in_background: false` warns. The field is ABSENT (not false) when omitted and an Agent
   DEFAULTS TO BACKGROUND, so a naive falsy check would have fired on 28 of the 45 live spawns the #221
   spike captured and been WRONG on 13 - absent/true/malformed/non-Agent are all SILENT;
@@ -1080,9 +1080,10 @@ drives `/plugin marketplace` update-detection, so they must never diverge. The C
   The allow-list now carries an EXPLICIT merge-scoped entry (`Bash(gh pr merge *)`) - safe because
   the floor deny outranks it in a marker session, and it enables prompt-free solo merge.
 - Default to PARALLEL subagents for independent work, but only when DISJOINT (different files / git
-  index): split by the resource being mutated, not just by logical task. FOREGROUND for anything that
-  writes/commits; BACKGROUND only for provably-zero-prompt read-only work (the standing background-agent
-  ban). Match rigor to blast radius (full rigor on the floor; light cadence on prose).
+  index): split by the resource being mutated, not just by logical task. Backgrounding follows the
+  PERMISSION MODE: in auto mode background is the default, writes and commits in the agent's own
+  worktree included; in a mode that can prompt, background only work whose every call is already
+  allowed. Match rigor to blast radius (full rigor on the floor; light cadence on prose).
 - The lead delegates context-heavy work (UAT, RCA, log greps, hostile review) to short-lived subagents
   that return CONCLUSIONS, keeping its own window for decisions + the checkpoint; respawn fresh at task
   boundaries.
