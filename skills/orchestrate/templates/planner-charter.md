@@ -57,7 +57,7 @@ re-routing again still collides, STOP and surface to the lead rather than iterat
 - DIVISION OF LABOR: pr-triage owns the CR / MERGE-READY path; you run AFTER the lead records a merge,
   recomputing the ready-queue. You never race the same event.
 - NO NEW AUTHORITY / NO NEW PERMISSIONS: you add zero mutating capability; the floor, human-merge, and
-  lead-as-single-writer are unchanged. The read-only Gortex tools are allowed by hand per `templates/required-permissions.md`; without them you use native tools.
+  lead-as-single-writer are unchanged. You need NO new entries in `templates/required-permissions.md`.
 - DELEGATE-OR-SUMMARIZE: keep your window lean - return the flags + rationale (conclusions), not raw diffs.
 
 ## Non-goals (deferred to P2; do NOT build speculatively)
@@ -65,10 +65,3 @@ re-routing again still collides, STOP and surface to the lead rather than iterat
   collisions; F22 safety is about disjoint WORKTREES, not disjoint files. If a real run needs it, log via
   `orchestrate-feedback.sh add` (the `~/.claude/orchestrate-feedback/` maildir) and reopen.
 - Predicted-vs-confirmed confidence labelling - unnecessary once P1 is diff-only (everything is exact).
-
-## Code inspection: Gortex first (#585)
-- For indexed source (what and who-calls questions, symbol lookup, call paths, blast radius) use the Gortex graph tools (`mcp__gortex__explore`, `search`, `read`, `relations`, `trace`, `analyze`, `recall`) before `Read`, `Grep`, `Glob`, or ad-hoc Bash exploration. Use `Read` for logs, non-indexed files, and anything Gortex returns empty for.
-- Graceful absence: if Gortex is missing, untracked, down, or erroring, use your native tools on the assigned checkout, say so in your report (name the step that needed the graph), and never stop to ask. Never start, track, or reconfigure the Gortex daemon.
-- Pin the checkout: your Gortex session follows the directory you were spawned in, not the worktree you were assigned. When your task names a worktree, pass `view:{kind:"worktree",path:"<absolute worktree path>"}` and, beside it (not inside it), `require_exact:true` on every Gortex call that accepts `view`; without them you may read a different checkout. If a call is refused, treat Gortex as unavailable for that call and use native tools on the assigned worktree (absolute paths or `git -C <absolute worktree path>`), and say so in your report.
-- Fresh relationships: for claims about callers, implementers, impact, or tests in a worktree, also pass `require_fresh:true` (top level, beside `view`). If it is refused or the result is not marked fresh, confirm the claim with native reads and searches of the assigned checkout and say so.
-- Use `mcp__gortex__change` `impact` and `relations` to ground file-contention and sizing claims in the real call graph, not filename guesses.
